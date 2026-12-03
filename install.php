@@ -121,6 +121,22 @@ $results[] = install_run_step('CarrotMusic song view table', static function () 
     admin_ensure_song_view_table($cocPdo);
 });
 
+$results[] = install_run_step('CarrotMusic app query indexes', static function () use ($cocPdo, $cocError): void {
+    if (!$cocPdo instanceof PDO) {
+        throw new RuntimeException($cocError ?? 'Không thể kết nối CarrotMusic database.');
+    }
+
+    $songIndexes = array_unique(array_column($cocPdo->query('SHOW INDEX FROM song')->fetchAll(PDO::FETCH_ASSOC), 'Key_name'));
+    if (!in_array('idx_song_lang_created', $songIndexes, true)) {
+        $cocPdo->exec('ALTER TABLE song ADD KEY idx_song_lang_created (lang, created_at)');
+    }
+
+    $viewIndexes = array_unique(array_column($cocPdo->query('SHOW INDEX FROM song_view')->fetchAll(PDO::FETCH_ASSOC), 'Key_name'));
+    if (!in_array('idx_song_view_date_song', $viewIndexes, true)) {
+        $cocPdo->exec('ALTER TABLE song_view ADD KEY idx_song_view_date_song (view_date, song_id)');
+    }
+});
+
 $results[] = install_run_step('CarrotMusic song search log table', static function () use ($cocPdo, $cocError): void {
     if (!$cocPdo instanceof PDO) {
         throw new RuntimeException($cocError ?? 'Không thể kết nối CarrotMusic database.');
@@ -207,6 +223,17 @@ $results[] = install_run_step('CarrotCoc text label table', static function () u
     }
 
     admin_ensure_text_label_table($cocPdo);
+});
+
+$results[] = install_run_step('HeartbeatPlay app language labels', static function () use ($cocPdo, $cocError): string {
+    if (!$cocPdo instanceof PDO) {
+        throw new RuntimeException($cocError ?? 'Không thể kết nối HeartbeatPlay database.');
+    }
+
+    admin_ensure_music_app_language_tables($cocPdo);
+    $result = admin_sync_music_app_language_manifest($cocPdo, __DIR__ . '/../CarrotMusic/app-ui-labels.json');
+    return number_format((int) $result['active_keys']) . ' active keys, '
+        . number_format((int) $result['marked_unused']) . ' marked unused';
 });
 
 $results[] = install_run_step('CarrotCoc visit daily IP table', static function () use ($cocPdo, $cocError): void {

@@ -1175,6 +1175,140 @@ function admin_ensure_text_label_table(PDO $pdo): void
     ");
 }
 
+function admin_ensure_music_app_language_tables(PDO $pdo): void
+{
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS music_app_lang_key (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          app_key VARCHAR(64) NOT NULL,
+          label_key VARCHAR(120) NOT NULL,
+          default_value TEXT NOT NULL,
+          context VARCHAR(255) DEFAULT NULL,
+          source_ref VARCHAR(255) DEFAULT NULL,
+          first_version VARCHAR(32) DEFAULT NULL,
+          last_version VARCHAR(32) DEFAULT NULL,
+          removed_version VARCHAR(32) DEFAULT NULL,
+          active TINYINT(1) NOT NULL DEFAULT 1,
+          last_seen_at TIMESTAMP NULL DEFAULT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_music_app_lang_key (`app_key`, `label_key`),
+          KEY idx_music_app_lang_key_active (`app_key`, `active`),
+          KEY idx_music_app_lang_key_label (`label_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS music_app_lang_label (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+          key_id BIGINT UNSIGNED NOT NULL,
+          lang_key VARCHAR(24) NOT NULL,
+          value TEXT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_music_app_lang_label (`key_id`, `lang_key`),
+          KEY idx_music_app_lang_label_lang (`lang_key`),
+          CONSTRAINT fk_music_app_lang_label_key
+            FOREIGN KEY (`key_id`) REFERENCES music_app_lang_key (`id`)
+            ON DELETE CASCADE ON UPDATE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+}
+
+function admin_sync_music_app_language_manifest(PDO $pdo, string $manifestPath): array
+{
+    admin_ensure_music_app_language_tables($pdo);
+    if (!is_file($manifestPath)) {
+        throw new RuntimeException('Không tìm thấy manifest label app: ' . $manifestPath);
+    }
+
+    $manifest = json_decode((string) file_get_contents($manifestPath), true);
+    if (!is_array($manifest)) {
+        throw new RuntimeException('Manifest label app không phải JSON hợp lệ.');
+    }
+
+    $appKey = trim((string) ($manifest['app_key'] ?? ''));
+    $version = trim((string) ($manifest['version'] ?? ''));
+    $fullSnapshot = !empty($manifest['full_snapshot']);
+    $labels = is_array($manifest['labels'] ?? null) ? $manifest['labels'] : [];
+    if ($appKey === '' || !preg_match('/^[a-z0-9][a-z0-9._-]*$/', $appKey)) {
+        throw new RuntimeException('Manifest thiếu app_key hợp lệ.');
+    }
+    if ($version === '' || !$fullSnapshot || !$labels) {
+        throw new RuntimeException('Manifest phải có version, full_snapshot=true và ít nhất một label.');
+    }
+
+    $normalized = [];
+    foreach ($labels as $label) {
+        if (!is_array($label)) {
+            continue;
+        }
+        $labelKey = trim((string) ($label['key'] ?? ''));
+        $defaultValue = trim((string) ($label['default'] ?? ''));
+        if ($labelKey === '' || $defaultValue === '' || !preg_match('/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/', $labelKey)) {
+            continue;
+        }
+        $normalized[$labelKey] = [
+            'default' => $defaultValue,
+            'context' => trim((string) ($label['context'] ?? '')),
+            'source' => trim((string) ($label['source'] ?? '')),
+        ];
+    }
+    if (!$normalized) {
+        throw new RuntimeException('Manifest không có label hợp lệ để đồng bộ.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $upsert = $pdo->prepare('
+            INSERT INTO music_app_lang_key
+                (app_key, label_key, default_value, context, source_ref, first_version, last_version, removed_version, active, last_seen_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, CURRENT_TIMESTAMP)
+            ON DUPLICATE KEY UPDATE
+                default_value = VALUES(default_value),
+                context = VALUES(context),
+                source_ref = VALUES(source_ref),
+                last_version = VALUES(last_version),
+                removed_version = NULL,
+                active = 1,
+                last_seen_at = CURRENT_TIMESTAMP
+        ');
+        foreach ($normalized as $labelKey => $label) {
+            $upsert->execute([
+                $appKey,
+                $labelKey,
+                $label['default'],
+                $label['context'] !== '' ? $label['context'] : null,
+                $label['source'] !== '' ? $label['source'] : null,
+                $version,
+                $version,
+            ]);
+        }
+
+        $placeholders = implode(',', array_fill(0, count($normalized), '?'));
+        $markUnused = $pdo->prepare('
+            UPDATE music_app_lang_key
+            SET active = 0, removed_version = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE app_key = ? AND active = 1 AND label_key NOT IN (' . $placeholders . ')
+        ');
+        $markUnused->execute(array_merge([$version, $appKey], array_keys($normalized)));
+        $unused = $markUnused->rowCount();
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+
+    return [
+        'app_key' => $appKey,
+        'version' => $version,
+        'active_keys' => count($normalized),
+        'marked_unused' => $unused,
+    ];
+}
+
 function admin_ensure_cloud_tables(PDO $pdo): void
 {
     $pdo->exec("

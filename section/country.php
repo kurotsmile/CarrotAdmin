@@ -6,6 +6,9 @@
                 <li class="nav-item">
                     <a class="nav-link <?= $countryTab === 'labels' ? 'active' : '' ?>" href="index.php?section=country&tab=labels">Nhãn đa ngôn ngữ</a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link <?= $countryTab === 'heartbeatplay_app' ? 'active' : '' ?>" href="index.php?section=country&tab=heartbeatplay_app">HeartbeatPlay - App</a>
+                </li>
             </ul>
             <?php if ($countryTab === 'countries'): ?>
             <div class="row g-4">
@@ -303,6 +306,150 @@
                                 </table>
                             </div>
                         </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endif; ?>
+
+            <?php if ($countryTab === 'heartbeatplay_app'): ?>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="badge text-bg-dark">Total <?= number_format((int) $musicAppLabelStats['total']) ?></span>
+                    <span class="badge text-bg-danger">Missing <?= number_format((int) $musicAppLabelStats['missing']) ?></span>
+                    <span class="badge text-bg-warning">Partial <?= number_format((int) $musicAppLabelStats['partial']) ?></span>
+                    <span class="badge text-bg-success">Complete <?= number_format((int) $musicAppLabelStats['complete']) ?></span>
+                    <span class="badge text-bg-secondary">Unused <?= number_format((int) $musicAppLabelStats['unused']) ?></span>
+                </div>
+                <form method="post">
+                    <input type="hidden" name="action" value="sync_music_app_labels">
+                    <button class="btn btn-primary fw-bold" type="submit">
+                        <span class="d-inline-flex align-items-center gap-2"><i data-lucide="refresh-cw" style="width:17px;height:17px"></i>Sync app manifest</span>
+                    </button>
+                </form>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-xl-5">
+                    <div class="glass-panel p-4">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+                            <div>
+                                <h2 class="h5 mb-1">UI key của HeartbeatPlay</h2>
+                                <div class="muted-text small">Registry độc lập với bảng text_label dùng chung.</div>
+                            </div>
+                        </div>
+                        <form class="row g-2 mb-3" method="get">
+                            <input type="hidden" name="section" value="country">
+                            <input type="hidden" name="tab" value="heartbeatplay_app">
+                            <div class="col-sm-7">
+                                <input class="form-control form-control-sm" name="app_label_q" value="<?= htmlspecialchars($musicAppLabelSearch) ?>" placeholder="Search key/default/context">
+                            </div>
+                            <div class="col-sm-4">
+                                <select class="form-select form-select-sm" name="app_label_status">
+                                    <?php foreach (['all' => 'All', 'missing' => 'Missing', 'partial' => 'Partial', 'complete' => 'Complete', 'unused' => 'Unused'] as $statusKey => $statusLabel): ?>
+                                        <option value="<?= htmlspecialchars($statusKey) ?>" <?= $musicAppLabelStatus === $statusKey ? 'selected' : '' ?>><?= htmlspecialchars($statusLabel) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-sm-1 d-grid">
+                                <button class="btn btn-sm btn-secondary" type="submit" title="Search" aria-label="Search"><i data-lucide="search" style="width:16px;height:16px"></i></button>
+                            </div>
+                        </form>
+
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover table-sm align-middle mb-0" style="table-layout:fixed;width:100%;min-width:0">
+                                <thead><tr><th>Key</th><th style="width:70px">Lang</th><th style="width:90px">Status</th><th style="width:48px"></th></tr></thead>
+                                <tbody>
+                                <?php foreach ($musicAppLabelKeys as $appLabel): ?>
+                                    <?php
+                                    $translationCount = (int) ($appLabel['translation_count'] ?? 0);
+                                    $languageCount = max(1, count(array_values(array_unique(array_filter(array_column($languageOptions, 'lang_key'))))));
+                                    if (empty($appLabel['active'])) {
+                                        $statusText = 'Unused';
+                                        $statusClass = 'text-bg-secondary';
+                                    } elseif ($translationCount === 0) {
+                                        $statusText = 'Missing';
+                                        $statusClass = 'text-bg-danger';
+                                    } elseif ($translationCount < $languageCount) {
+                                        $statusText = 'Partial';
+                                        $statusClass = 'text-bg-warning';
+                                    } else {
+                                        $statusText = 'Complete';
+                                        $statusClass = 'text-bg-success';
+                                    }
+                                    $appLabelParams = [
+                                        'section' => 'country',
+                                        'tab' => 'heartbeatplay_app',
+                                        'app_label_key' => (string) $appLabel['label_key'],
+                                        'app_label_q' => $musicAppLabelSearch,
+                                        'app_label_status' => $musicAppLabelStatus,
+                                    ];
+                                    ?>
+                                    <tr class="<?= (string) $appLabel['label_key'] === $selectedMusicAppLabelKey ? 'table-success' : '' ?>">
+                                        <td style="overflow-wrap:anywhere;word-break:break-word">
+                                            <a class="d-block font-monospace fw-bold text-decoration-none" style="overflow-wrap:anywhere;word-break:break-word" href="index.php?<?= htmlspecialchars(http_build_query($appLabelParams)) ?>"><?= htmlspecialchars((string) $appLabel['label_key']) ?></a>
+                                            <div class="muted-text small" style="overflow-wrap:anywhere;word-break:break-word"><?= htmlspecialchars(admin_excerpt((string) $appLabel['default_value'], 80)) ?></div>
+                                        </td>
+                                        <td><span class="badge text-bg-light"><?= number_format($translationCount) ?>/<?= number_format($languageCount) ?></span></td>
+                                        <td><span class="badge <?= $statusClass ?>"><?= htmlspecialchars($statusText) ?></span></td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-secondary js-music-app-label-translations" type="button" data-label-key="<?= htmlspecialchars((string) $appLabel['label_key']) ?>" title="Dịch nhanh theo country" aria-label="Dịch nhanh theo country">
+                                                <i data-lucide="table-2" style="width:16px;height:16px"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                <?php if (!$musicAppLabelKeys): ?>
+                                    <tr><td colspan="4" class="text-center muted-text py-4">Không tìm thấy key phù hợp. Hãy sync app manifest.</td></tr>
+                                <?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-xl-7">
+                    <?php if ($selectedMusicAppLabel): ?>
+                        <form class="glass-panel p-4" method="post">
+                            <input type="hidden" name="action" value="save_music_app_labels">
+                            <input type="hidden" name="key" value="<?= htmlspecialchars((string) $selectedMusicAppLabel['label_key']) ?>">
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+                                <div>
+                                    <h2 class="h5 mb-1 font-monospace"><?= htmlspecialchars((string) $selectedMusicAppLabel['label_key']) ?></h2>
+                                    <div class="muted-text small"><?= htmlspecialchars((string) ($selectedMusicAppLabel['context'] ?? '')) ?></div>
+                                    <div class="muted-text small">Source: <?= htmlspecialchars((string) ($selectedMusicAppLabel['source_ref'] ?? '')) ?> · Version: <?= htmlspecialchars((string) ($selectedMusicAppLabel['last_version'] ?? '')) ?></div>
+                                </div>
+                                <span class="badge <?= !empty($selectedMusicAppLabel['active']) ? 'text-bg-success' : 'text-bg-secondary' ?>"><?= !empty($selectedMusicAppLabel['active']) ? 'Active' : 'Unused' ?></span>
+                            </div>
+                            <div class="alert alert-light border">
+                                <strong>English fallback:</strong> <?= htmlspecialchars((string) $selectedMusicAppLabel['default_value']) ?>
+                            </div>
+                            <div class="table-responsive mb-3">
+                                <table class="table table-sm align-middle">
+                                    <thead><tr><th style="width:110px">Lang</th><th>Translation</th></tr></thead>
+                                    <tbody>
+                                    <?php foreach ($languageOptions as $language): ?>
+                                        <?php
+                                        $appLangKey = trim((string) ($language['lang_key'] ?? ''));
+                                        if ($appLangKey === '') continue;
+                                        $appLangValue = (string) ($selectedMusicAppTranslations[$appLangKey] ?? '');
+                                        ?>
+                                        <tr>
+                                            <td>
+                                                <strong class="font-monospace"><?= htmlspecialchars($appLangKey) ?></strong>
+                                                <?php if (!empty($language['name'])): ?><div class="muted-text small"><?= htmlspecialchars((string) $language['name']) ?></div><?php endif; ?>
+                                            </td>
+                                            <td>
+                                                <textarea class="form-control form-control-sm" name="translations[<?= htmlspecialchars($appLangKey) ?>]" rows="2" placeholder="<?= htmlspecialchars($appLangKey === 'en' ? (string) $selectedMusicAppLabel['default_value'] : 'Missing translation') ?>"><?= htmlspecialchars($appLangValue) ?></textarea>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <button class="btn btn-success fw-bold w-100" type="submit">Lưu bản dịch HeartbeatPlay - App</button>
+                        </form>
+                    <?php else: ?>
+                        <div class="glass-panel p-5 text-center muted-text">Chọn một key bên trái để thiết lập bản dịch.</div>
                     <?php endif; ?>
                 </div>
             </div>

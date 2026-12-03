@@ -46,6 +46,8 @@ if (isset($_GET['logout'])) {
 
 $loginError = '';
 $rememberChecked = $rememberAdminLogin;
+$loginRedirectQuery = http_build_query($_GET);
+$loginRedirectUrl = 'index.php' . ($loginRedirectQuery !== '' ? '?' . $loginRedirectQuery : '');
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'login') {
     $username = trim($_POST['username'] ?? '');
     $password = (string) ($_POST['password'] ?? '');
@@ -54,7 +56,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
         session_regenerate_id(true);
         $_SESSION['admin_user'] = $username;
         $_SESSION['admin_remember'] = $rememberAdminLogin;
-        header('Location: index.php');
+        header('Location: ' . $loginRedirectUrl);
         exit;
     }
 
@@ -128,7 +130,9 @@ $appTab = in_array($_GET['tab'] ?? 'main', ['main', 'photos', 'content', 'catego
 $ebookTab = in_array($_GET['tab'] ?? 'books', ['books', 'categories', 'stores', 'orders'], true) ? ($_GET['tab'] ?? 'books') : 'books';
 $romTab = in_array($_GET['tab'] ?? 'games', ['games', 'consoles', 'categories'], true) ? ($_GET['tab'] ?? 'games') : 'games';
 $musicTab = in_array($_GET['tab'] ?? 'songs', ['songs', 'artists', 'genres', 'orders', 'search_log'], true) ? ($_GET['tab'] ?? 'songs') : 'songs';
-$countryTab = ($_GET['tab'] ?? 'countries') === 'labels' ? 'labels' : 'countries';
+$countryTab = in_array($_GET['tab'] ?? 'countries', ['countries', 'labels', 'heartbeatplay_app'], true)
+    ? ($_GET['tab'] ?? 'countries')
+    : 'countries';
 $paypalTab = in_array($_GET['tab'] ?? 'home', ['home', 'ebook', 'coc', 'music', 'cloud'], true) ? ($_GET['tab'] ?? 'home') : 'home';
 $cloudTab = in_array($_GET['tab'] ?? 'plans', ['plans', 'langs', 'subscriptions'], true) ? ($_GET['tab'] ?? 'plans') : 'plans';
 $sitesTab = in_array($_GET['tab'] ?? 'main', ['main', 'google_search'], true) ? ($_GET['tab'] ?? 'main') : 'main';
@@ -252,6 +256,17 @@ $textLabelPage = max(1, (int) ($_GET['label_page'] ?? 1));
 $textLabelPerPage = 25;
 $textLabelTotal = 0;
 $textLabelTotalPages = 1;
+$musicAppLabelSearch = trim($_GET['app_label_q'] ?? '');
+$musicAppLabelStatus = in_array($_GET['app_label_status'] ?? 'all', ['all', 'missing', 'partial', 'complete', 'unused'], true)
+    ? ($_GET['app_label_status'] ?? 'all')
+    : 'all';
+$selectedMusicAppLabelKey = trim($_GET['app_label_key'] ?? '');
+$musicAppLabelKeys = [];
+$musicAppLabelTranslationMap = [];
+$musicAppLabelDefaults = [];
+$selectedMusicAppLabel = null;
+$selectedMusicAppTranslations = [];
+$musicAppLabelStats = ['total' => 0, 'missing' => 0, 'partial' => 0, 'complete' => 0, 'unused' => 0];
 $songPage = max(1, (int) ($_GET['song_page'] ?? 1));
 $songPerPage = 25;
 $songTotal = 0;
@@ -3793,7 +3808,7 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
             admin_ensure_cloud_tables($pdo);
         }
 
-        if ($section === 'ai_support' || in_array($_POST['action'] ?? '', ['save_ai_support_config', 'ajax_ai_translate_page', 'ajax_ai_translate_label', 'ajax_find_text_label_source', 'ajax_find_app_content_source', 'ajax_ai_translate_app_content', 'ajax_find_app_category_content_source', 'ajax_ai_translate_app_category_content', 'ajax_ai_request_app_category_content', 'ajax_ai_request_song_artist', 'ajax_ai_request_song_genre', 'ajax_ai_random_song', 'ajax_ai_request_site_description'], true)) {
+        if ($section === 'ai_support' || in_array($_POST['action'] ?? '', ['save_ai_support_config', 'ajax_ai_translate_page', 'ajax_ai_translate_label', 'ajax_ai_translate_music_app_label', 'ajax_find_text_label_source', 'ajax_find_app_content_source', 'ajax_ai_translate_app_content', 'ajax_find_app_category_content_source', 'ajax_ai_translate_app_category_content', 'ajax_ai_request_app_category_content', 'ajax_ai_request_song_artist', 'ajax_ai_request_song_genre', 'ajax_ai_random_song', 'ajax_ai_request_site_description'], true)) {
             admin_ensure_ai_support_table($pdo);
         }
 
@@ -5820,6 +5835,43 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
                 }
             }
 
+            if ($section === 'country' && $action === 'ajax_ai_translate_music_app_label') {
+                try {
+                    $labelKey = trim((string) ($_POST['key'] ?? ''));
+                    $langKey = trim((string) ($_POST['lang_key'] ?? ''));
+                    if ($labelKey === '' || $langKey === '' || $langKey === 'en') {
+                        throw new RuntimeException('Vui lòng chọn key và lang khác en.');
+                    }
+
+                    $allowedLangKeys = array_values(array_unique(array_filter(array_map(
+                        static fn(array $language): string => trim((string) ($language['lang_key'] ?? '')),
+                        $languageOptions
+                    ))));
+                    if (!in_array($langKey, $allowedLangKeys, true)) {
+                        throw new RuntimeException('Lang key không có trong danh sách country.');
+                    }
+
+                    $stmt = $pdo->prepare('
+                        SELECT COALESCE(NULLIF(TRIM(en_label.value), ""), k.default_value)
+                        FROM music_app_lang_key k
+                        LEFT JOIN music_app_lang_label en_label
+                            ON en_label.key_id = k.id AND en_label.lang_key = "en"
+                        WHERE k.app_key = ? AND k.label_key = ?
+                        LIMIT 1
+                    ');
+                    $stmt->execute(['heartbeat_music', $labelKey]);
+                    $sourceValue = trim((string) $stmt->fetchColumn());
+                    if ($sourceValue === '') {
+                        throw new RuntimeException('Key chưa có nội dung tiếng Anh để dịch.');
+                    }
+
+                    $translated = admin_gemini_translate($pdo, $sourceValue, $langKey, 'mobile app UI label');
+                    admin_json_success(['value' => $translated]);
+                } catch (Throwable $e) {
+                    admin_json_error($e->getMessage());
+                }
+            }
+
             if ($section === 'country' && $action === 'save_country') {
                 $id = (int) ($_POST['id'] ?? 0);
                 $icon = trim($_POST['icon'] ?? '');
@@ -5959,6 +6011,65 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
                 }
 
                 $message = 'Đã cập nhật danh sách phiên dịch.';
+            }
+
+            if ($section === 'country' && $action === 'sync_music_app_labels') {
+                $syncResult = admin_sync_music_app_language_manifest(
+                    $pdo,
+                    __DIR__ . '/../CarrotMusic/app-ui-labels.json'
+                );
+                $message = 'Đã đồng bộ HeartbeatPlay - App: '
+                    . number_format((int) $syncResult['active_keys']) . ' key active, '
+                    . number_format((int) $syncResult['marked_unused']) . ' key chuyển sang unused.';
+            }
+
+            if ($section === 'country' && $action === 'save_music_app_labels') {
+                $labelKey = trim((string) ($_POST['key'] ?? ''));
+                $translations = $_POST['translations'] ?? [];
+                if ($labelKey === '' || !is_array($translations)) {
+                    throw new RuntimeException('Key hoặc danh sách bản dịch HeartbeatPlay không hợp lệ.');
+                }
+
+                $keyStmt = $pdo->prepare('SELECT id FROM music_app_lang_key WHERE app_key = ? AND label_key = ? LIMIT 1');
+                $keyStmt->execute(['heartbeat_music', $labelKey]);
+                $keyId = (int) $keyStmt->fetchColumn();
+                if ($keyId <= 0) {
+                    throw new RuntimeException('Không tìm thấy key HeartbeatPlay cần cập nhật.');
+                }
+
+                $allowedLangKeys = array_values(array_unique(array_filter(array_map(
+                    static fn(array $language): string => trim((string) ($language['lang_key'] ?? '')),
+                    $languageOptions
+                ))));
+                $pdo->beginTransaction();
+                try {
+                    foreach ($translations as $langKey => $value) {
+                        $langKey = trim((string) $langKey);
+                        $value = trim((string) $value);
+                        if (!in_array($langKey, $allowedLangKeys, true)) {
+                            continue;
+                        }
+                        if ($value === '') {
+                            $stmt = $pdo->prepare('DELETE FROM music_app_lang_label WHERE key_id = ? AND lang_key = ?');
+                            $stmt->execute([$keyId, $langKey]);
+                            continue;
+                        }
+                        $stmt = $pdo->prepare('
+                            INSERT INTO music_app_lang_label (key_id, lang_key, value)
+                            VALUES (?, ?, ?)
+                            ON DUPLICATE KEY UPDATE value = VALUES(value)
+                        ');
+                        $stmt->execute([$keyId, $langKey, $value]);
+                    }
+                    $pdo->commit();
+                } catch (Throwable $e) {
+                    $pdo->rollBack();
+                    throw $e;
+                }
+                if (($_POST['ajax'] ?? '') === '1') {
+                    admin_json_success(['message' => 'Đã cập nhật bản dịch HeartbeatPlay - App.']);
+                }
+                $message = 'Đã cập nhật bản dịch HeartbeatPlay - App cho key "' . $labelKey . '".';
             }
         }
 
@@ -6613,6 +6724,112 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
             $labelKeyOptions = array_keys($labelTranslationMap);
             sort($labelKeyOptions, SORT_NATURAL | SORT_FLAG_CASE);
         }
+
+        if ($section === 'country' && $countryTab === 'heartbeatplay_app') {
+            $musicAppLanguageKeys = array_values(array_unique(array_filter(array_map(
+                static fn(array $language): string => trim((string) ($language['lang_key'] ?? '')),
+                $languageOptions
+            ))));
+            $musicAppLanguageCount = count($musicAppLanguageKeys);
+            $where = 'WHERE k.app_key = :app_key';
+            $params = [':app_key' => 'heartbeat_music'];
+            if ($musicAppLabelSearch !== '') {
+                $where .= ' AND (k.label_key LIKE :app_label_q OR k.default_value LIKE :app_default_q OR k.context LIKE :app_context_q)';
+                $searchValue = '%' . $musicAppLabelSearch . '%';
+                $params[':app_label_q'] = $searchValue;
+                $params[':app_default_q'] = $searchValue;
+                $params[':app_context_q'] = $searchValue;
+            }
+
+            $having = '';
+            if ($musicAppLabelStatus === 'missing') {
+                $having = ' HAVING translation_count = 0 AND k.active = 1';
+            } elseif ($musicAppLabelStatus === 'partial') {
+                $having = ' HAVING translation_count > 0 AND translation_count < :language_count AND k.active = 1';
+                $params[':language_count'] = $musicAppLanguageCount;
+            } elseif ($musicAppLabelStatus === 'complete') {
+                $having = ' HAVING translation_count >= :language_count AND k.active = 1';
+                $params[':language_count'] = $musicAppLanguageCount;
+            } elseif ($musicAppLabelStatus === 'unused') {
+                $having = ' HAVING k.active = 0';
+            }
+
+            $appLabelSql = '
+                SELECT k.*, COUNT(l.id) AS translation_count,
+                       GROUP_CONCAT(DISTINCT l.lang_key ORDER BY l.lang_key SEPARATOR ", ") AS translated_langs,
+                       MAX(l.updated_at) AS translation_updated_at
+                FROM music_app_lang_key k
+                LEFT JOIN music_app_lang_label l ON l.key_id = k.id
+                ' . $where . '
+                GROUP BY k.id
+                ' . $having . '
+                ORDER BY k.active DESC, translation_count ASC, k.updated_at DESC, k.label_key ASC
+                LIMIT 300
+            ';
+            $stmt = $pdo->prepare($appLabelSql);
+            foreach ($params as $paramKey => $paramValue) {
+                $stmt->bindValue($paramKey, $paramValue, is_int($paramValue) ? PDO::PARAM_INT : PDO::PARAM_STR);
+            }
+            $stmt->execute();
+            $musicAppLabelKeys = $stmt->fetchAll();
+            foreach ($musicAppLabelKeys as $appLabel) {
+                $appLabelKey = (string) ($appLabel['label_key'] ?? '');
+                if ($appLabelKey !== '') {
+                    $musicAppLabelDefaults[$appLabelKey] = (string) ($appLabel['default_value'] ?? '');
+                }
+            }
+
+            $stmt = $pdo->prepare('
+                SELECT k.label_key, l.lang_key, l.value
+                FROM music_app_lang_key k
+                JOIN music_app_lang_label l ON l.key_id = k.id
+                WHERE k.app_key = ?
+                ORDER BY k.label_key ASC, l.lang_key ASC
+            ');
+            $stmt->execute(['heartbeat_music']);
+            foreach ($stmt->fetchAll() as $translation) {
+                $appLabelKey = (string) ($translation['label_key'] ?? '');
+                $appLangKey = (string) ($translation['lang_key'] ?? '');
+                if ($appLabelKey !== '' && $appLangKey !== '') {
+                    $musicAppLabelTranslationMap[$appLabelKey][$appLangKey] = (string) ($translation['value'] ?? '');
+                }
+            }
+
+            $allStatsStmt = $pdo->prepare('
+                SELECT k.active, COUNT(l.id) AS translation_count
+                FROM music_app_lang_key k
+                LEFT JOIN music_app_lang_label l ON l.key_id = k.id
+                WHERE k.app_key = ?
+                GROUP BY k.id, k.active
+            ');
+            $allStatsStmt->execute(['heartbeat_music']);
+            foreach ($allStatsStmt->fetchAll() as $statRow) {
+                $musicAppLabelStats['total']++;
+                $translationCount = (int) ($statRow['translation_count'] ?? 0);
+                if (empty($statRow['active'])) {
+                    $musicAppLabelStats['unused']++;
+                } elseif ($translationCount === 0) {
+                    $musicAppLabelStats['missing']++;
+                } elseif ($translationCount < $musicAppLanguageCount) {
+                    $musicAppLabelStats['partial']++;
+                } else {
+                    $musicAppLabelStats['complete']++;
+                }
+            }
+
+            if ($selectedMusicAppLabelKey !== '') {
+                $stmt = $pdo->prepare('SELECT * FROM music_app_lang_key WHERE app_key = ? AND label_key = ? LIMIT 1');
+                $stmt->execute(['heartbeat_music', $selectedMusicAppLabelKey]);
+                $selectedMusicAppLabel = $stmt->fetch() ?: null;
+                if ($selectedMusicAppLabel) {
+                    $stmt = $pdo->prepare('SELECT lang_key, value FROM music_app_lang_label WHERE key_id = ? ORDER BY lang_key ASC');
+                    $stmt->execute([(int) $selectedMusicAppLabel['id']]);
+                    foreach ($stmt->fetchAll() as $translation) {
+                        $selectedMusicAppTranslations[(string) $translation['lang_key']] = (string) $translation['value'];
+                    }
+                }
+            }
+        }
     } catch (Throwable $e) {
         $error = $e->getMessage();
         $accounts = [];
@@ -6637,6 +6854,9 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
         $languageOptions = [];
         $labelTranslationMap = [];
         $labelKeyOptions = [];
+        $musicAppLabelKeys = [];
+        $musicAppLabelTranslationMap = [];
+        $musicAppLabelDefaults = [];
         $pageSlugOptions = [];
         $textLabels = [];
         $textLabelTotal = 0;
@@ -8117,6 +8337,160 @@ document.querySelectorAll('.js-label-translations').forEach((button) => {
             window.location.reload();
         }
 
+    });
+});
+
+const musicAppLabelTranslations = <?= json_encode($musicAppLabelTranslationMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+const musicAppLabelDefaults = <?= json_encode($musicAppLabelDefaults, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+
+document.querySelectorAll('.js-music-app-label-translations').forEach((button) => {
+    button.addEventListener('click', async () => {
+        const labelKey = button.dataset.labelKey || '';
+        const currentTranslations = musicAppLabelTranslations[labelKey] || {};
+        const englishValue = currentTranslations.en || musicAppLabelDefaults[labelKey] || '';
+        const rows = labelLanguages.map((language) => {
+            const langKey = language.lang_key || '';
+            const countryName = language.countries || language.name || language.lang_country || '';
+            const inputValue = langKey === 'en'
+                ? (currentTranslations.en || englishValue)
+                : (currentTranslations[langKey] || '');
+            const translateUrl = englishValue && langKey !== 'en'
+                ? `https://translate.google.com/?${new URLSearchParams({
+                    hl: 'vi',
+                    pl: 'translate',
+                    sl: 'en',
+                    tl: langKey,
+                    text: englishValue,
+                    op: 'translate',
+                }).toString()}`
+                : '';
+            return `
+                <tr>
+                    <td class="text-start font-monospace small">${escapeHtml(langKey)}</td>
+                    <td class="text-start">${escapeHtml(countryName)}</td>
+                    <td>
+                        <textarea class="form-control form-control-sm js-music-app-translation-input" data-lang-key="${escapeHtml(langKey)}" rows="2">${escapeHtml(inputValue)}</textarea>
+                    </td>
+                    <td class="text-end">
+                        ${translateUrl ? `<a class="btn btn-sm btn-secondary" href="${escapeHtml(translateUrl)}" target="_blank" rel="noopener noreferrer" title="Dịch từ en" aria-label="Dịch từ en">
+                            <i data-lucide="languages" style="width:16px;height:16px"></i>
+                        </a>` : ''}
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        const result = await Swal.fire({
+            title: `Dịch nhanh: ${labelKey}`,
+            html: `
+                <div class="d-flex justify-content-end mb-3">
+                    <button class="btn btn-sm btn-secondary js-ai-music-app-label-batch-generate" type="button" ${englishValue ? '' : 'disabled'}>
+                        <span class="d-inline-flex align-items-center gap-2"><i data-lucide="sparkles" style="width:16px;height:16px"></i>Tạo bằng AI</span>
+                    </button>
+                </div>
+                <div class="table-responsive" style="max-height:60vh">
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th class="text-start">Lang</th>
+                                <th class="text-start">Country dùng chung</th>
+                                <th class="text-start">Value</th>
+                                <th class="text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows || '<tr><td colspan="4" class="text-center text-muted py-4">Chưa có lang.</td></tr>'}</tbody>
+                    </table>
+                </div>
+            `,
+            width: 'min(920px, 96vw)',
+            showCancelButton: true,
+            confirmButtonText: 'Lưu tất cả',
+            cancelButtonText: 'Hủy',
+            focusConfirm: false,
+            didOpen: () => {
+                if (window.lucide) {
+                    lucide.createIcons();
+                }
+                const aiBatchButton = document.querySelector('.swal2-container .js-ai-music-app-label-batch-generate');
+                if (!aiBatchButton) {
+                    return;
+                }
+
+                aiBatchButton.addEventListener('click', async () => {
+                    const inputs = Array.from(document.querySelectorAll('.swal2-container .js-music-app-translation-input'))
+                        .filter((input) => input.dataset.langKey && input.dataset.langKey !== 'en');
+                    if (!inputs.length || !englishValue) {
+                        return;
+                    }
+
+                    aiBatchButton.disabled = true;
+                    const originalHtml = aiBatchButton.innerHTML;
+                    aiBatchButton.innerHTML = '<span class="d-inline-flex align-items-center gap-2"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span>Đang tạo</span>';
+
+                    try {
+                        for (const input of inputs) {
+                            const formData = new FormData();
+                            formData.append('action', 'ajax_ai_translate_music_app_label');
+                            formData.append('key', labelKey);
+                            formData.append('lang_key', input.dataset.langKey);
+
+                            const response = await fetch('index.php?section=country&tab=heartbeatplay_app', {
+                                method: 'POST',
+                                body: formData,
+                            });
+                            const payload = await response.json();
+                            if (!response.ok || payload.status !== 'success') {
+                                throw new Error(payload.message || `Không dịch được ${input.dataset.langKey}.`);
+                            }
+                            input.value = payload.value || '';
+                        }
+                    } catch (error) {
+                        Swal.showValidationMessage(error.message);
+                    } finally {
+                        aiBatchButton.disabled = false;
+                        aiBatchButton.innerHTML = originalHtml;
+                        if (window.lucide) {
+                            lucide.createIcons();
+                        }
+                    }
+                });
+            },
+            preConfirm: async () => {
+                const formData = new FormData();
+                formData.append('action', 'save_music_app_labels');
+                formData.append('ajax', '1');
+                formData.append('key', labelKey);
+
+                document.querySelectorAll('.swal2-container .js-music-app-translation-input').forEach((input) => {
+                    formData.append(`translations[${input.dataset.langKey}]`, input.value);
+                });
+
+                try {
+                    const response = await fetch('index.php?section=country&tab=heartbeatplay_app', {
+                        method: 'POST',
+                        body: formData,
+                    });
+                    const payload = await response.json();
+                    if (!response.ok || payload.status !== 'success') {
+                        throw new Error(payload.message || 'Cập nhật thất bại.');
+                    }
+                    return payload;
+                } catch (error) {
+                    Swal.showValidationMessage(error.message);
+                    return false;
+                }
+            },
+        });
+
+        if (result.isConfirmed) {
+            await Swal.fire({
+                icon: 'success',
+                title: 'Đã cập nhật',
+                timer: 900,
+                showConfirmButton: false,
+            });
+            window.location.reload();
+        }
     });
 });
 
