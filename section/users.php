@@ -86,10 +86,57 @@
                     <div class="glass-panel p-4">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
                             <h2 class="h5 mb-0">Danh sách user</h2>
-                            <span class="badge text-bg-secondary"><?= number_format(count($users)) ?> user</span>
+                            <span class="badge text-bg-secondary"><?= number_format($userTotal) ?> user</span>
                         </div>
-                        <div class="table-responsive-sm">
-                            <table class="table table-striped table-hover table-sm align-middle">
+                        <form class="row g-2 align-items-end mb-3" method="get">
+                            <input type="hidden" name="section" value="users">
+                            <input type="hidden" name="sort" value="<?= htmlspecialchars($userSort) ?>">
+                            <input type="hidden" name="dir" value="<?= htmlspecialchars($userDir) ?>">
+                            <div class="col-md-4">
+                                <label class="form-label" for="user_q">Search</label>
+                                <input class="form-control" id="user_q" name="user_q" value="<?= htmlspecialchars($userSearch) ?>" placeholder="ID, tên, email hoặc số điện thoại">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label" for="user_lang_filter">Quốc gia</label>
+                                <select class="form-control js-country-filter-select" id="user_lang_filter" name="user_lang">
+                                    <option value="">Tất cả</option>
+                                    <?= admin_language_select_options($languageOptions, $userLangFilter) ?>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label" for="user_type_filter">Type</label>
+                                <select class="form-select" id="user_type_filter" name="user_type">
+                                    <option value="">Tất cả</option>
+                                    <?php foreach ($userTypeOptions as $typeOption): ?>
+                                        <option value="<?= htmlspecialchars((string) $typeOption) ?>" <?= $userTypeFilter === (string) $typeOption ? 'selected' : '' ?>><?= htmlspecialchars((string) $typeOption) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label" for="user_role_filter">Role</label>
+                                <select class="form-select" id="user_role_filter" name="user_role">
+                                    <option value="">Tất cả</option>
+                                    <?php foreach ($userRoleOptions as $roleOption): ?>
+                                        <option value="<?= htmlspecialchars((string) $roleOption) ?>" <?= $userRoleFilter === (string) $roleOption ? 'selected' : '' ?>><?= htmlspecialchars((string) $roleOption) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-1 d-grid">
+                                <button class="btn btn-secondary" type="submit">Lọc</button>
+                            </div>
+                        </form>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <div class="muted-text small"><?= number_format($userTotal) ?> user</div>
+                            <div class="muted-text small">Trang <?= number_format($userPage) ?>/<?= number_format($userTotalPages) ?></div>
+                        </div>
+                        <?php
+                        $userPageParams = $_GET;
+                        unset($userPageParams['edit']);
+                        $userPageParams['section'] = 'users';
+                        ?>
+                        <?= admin_pagination($userPageParams, 'user_page', $userPage, $userTotalPages, 'Phân trang user', 'mb-3') ?>
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover table-sm align-middle user-list-table">
                                 <thead>
                                 <tr>
                                     <th><?= admin_sort_link('id', 'ID', $userSort, $userDir) ?></th>
@@ -103,6 +150,10 @@
                                 </thead>
                                 <tbody>
                                 <?php foreach ($users as $user): ?>
+                                    <?php
+                                    $userEditParams = $userPageParams;
+                                    $userEditParams['edit'] = (int) $user['id'];
+                                    ?>
                                     <tr>
                                         <td><?= (int) $user['id'] ?></td>
                                         <td>
@@ -112,19 +163,19 @@
                                                 <?php else: ?>
                                                     <span class="dashboard-card-icon"><i data-lucide="user"></i></span>
                                                 <?php endif; ?>
-                                                <div>
-                                                    <strong><?= htmlspecialchars($user['name'] ?? '') ?></strong>
+                                                <div class="user-list-identity">
+                                                    <strong class="user-list-name" title="<?= htmlspecialchars($user['name'] ?? '') ?>"><?= htmlspecialchars($user['name'] ?? '') ?></strong>
                                                     <div class="muted-text small"><?= htmlspecialchars($user['phone'] ?? '') ?></div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td><?= htmlspecialchars($user['email'] ?? '') ?></td>
+                                        <td><span class="user-list-email" title="<?= htmlspecialchars($user['email'] ?? '') ?>"><?= htmlspecialchars($user['email'] ?? '') ?></span></td>
                                         <td><span class="badge text-bg-light"><?= htmlspecialchars($user['role'] ?? '') ?></span></td>
                                         <td><?= htmlspecialchars($user['type'] ?? '') ?></td>
                                         <td class="small"><?= htmlspecialchars($user['created_at'] ?? '') ?></td>
-                                        <td class="text-end">
+                                        <td class="text-end user-list-actions">
                                             <div class="d-inline-flex align-items-center justify-content-end gap-2 flex-nowrap">
-                                                <a class="btn btn-sm btn-warning" href="index.php?section=users&edit=<?= (int) $user['id'] ?>" title="Cập nhật" aria-label="Cập nhật">
+                                                <a class="btn btn-sm btn-warning" href="<?= admin_page_url($userEditParams) ?>" title="Cập nhật" aria-label="Cập nhật">
                                                     <i data-lucide="pencil" style="width:16px;height:16px"></i>
                                                 </a>
                                                 <form class="js-delete" method="post" data-confirm="Xóa user này?">
@@ -144,6 +195,7 @@
                                 </tbody>
                             </table>
                         </div>
+                        <?= admin_pagination($userPageParams, 'user_page', $userPage, $userTotalPages, 'Phân trang user') ?>
                     </div>
                 </div>
             </div>

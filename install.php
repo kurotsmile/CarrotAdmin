@@ -65,6 +65,25 @@ $results[] = install_run_step('CarrotCoc schema.sql', static function () use ($c
     $cocPdo->exec(file_get_contents($schemaFile));
 });
 
+$results[] = install_run_step('CarrotCoc object table', static function () use ($cocPdo, $cocError): void {
+    if (!$cocPdo instanceof PDO) {
+        throw new RuntimeException($cocError ?? 'Không thể kết nối CarrotCoc database.');
+    }
+
+    $cocPdo->exec("
+        CREATE TABLE IF NOT EXISTS coc_object (
+          id BIGINT UNSIGNED NOT NULL,
+          name VARCHAR(255) NOT NULL,
+          icon VARCHAR(1024) DEFAULT NULL,
+          photo_levels LONGTEXT DEFAULT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (id),
+          KEY idx_coc_object_name (name)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+});
+
 $results[] = install_run_step('CarrotCoc app table', static function () use ($cocPdo, $cocError): void {
     if (!$cocPdo instanceof PDO) {
         throw new RuntimeException($cocError ?? 'Không thể kết nối CarrotCoc database.');

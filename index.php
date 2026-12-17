@@ -125,7 +125,7 @@ $allowedSections = ['overview', 'apps', 'ebook', 'rom', 'music', 'pages', 'users
 $section = in_array($_GET['section'] ?? 'overview', $allowedSections, true) ? ($_GET['section'] ?? 'overview') : 'overview';
 $editKey = trim($_GET['edit'] ?? '');
 $editId = isset($_GET['edit']) ? (int) $_GET['edit'] : 0;
-$cocTab = ($_GET['tab'] ?? 'accounts') === 'orders' ? 'orders' : 'accounts';
+$cocTab = in_array($_GET['tab'] ?? 'accounts', ['accounts', 'objects', 'orders'], true) ? ($_GET['tab'] ?? 'accounts') : 'accounts';
 $appTab = in_array($_GET['tab'] ?? 'main', ['main', 'photos', 'content', 'categories', 'stores', 'orders'], true) ? ($_GET['tab'] ?? 'main') : 'main';
 $ebookTab = in_array($_GET['tab'] ?? 'books', ['books', 'categories', 'stores', 'orders'], true) ? ($_GET['tab'] ?? 'books') : 'books';
 $romTab = in_array($_GET['tab'] ?? 'games', ['games', 'consoles', 'categories'], true) ? ($_GET['tab'] ?? 'games') : 'games';
@@ -137,9 +137,11 @@ $paypalTab = in_array($_GET['tab'] ?? 'home', ['home', 'ebook', 'coc', 'music', 
 $cloudTab = in_array($_GET['tab'] ?? 'plans', ['plans', 'langs', 'subscriptions'], true) ? ($_GET['tab'] ?? 'plans') : 'plans';
 $sitesTab = in_array($_GET['tab'] ?? 'main', ['main', 'google_search'], true) ? ($_GET['tab'] ?? 'main') : 'main';
 $editing = null;
+$editingCocObject = null;
 $editingLabel = null;
 $editingGoogleSearchVerification = null;
 $accounts = [];
+$cocObjects = [];
 $apps = [];
 $songs = [];
 $songArtistOptions = [];
@@ -241,6 +243,16 @@ $pageSort = 'updated_at';
 $pageDir = 'DESC';
 $userSort = 'created_at';
 $userDir = 'DESC';
+$userSearch = trim($_GET['user_q'] ?? '');
+$userLangFilter = trim($_GET['user_lang'] ?? '');
+$userTypeFilter = trim($_GET['user_type'] ?? '');
+$userRoleFilter = trim($_GET['user_role'] ?? '');
+$userTypeOptions = [];
+$userRoleOptions = [];
+$userPage = max(1, (int) ($_GET['user_page'] ?? 1));
+$userPerPage = 50;
+$userTotal = 0;
+$userTotalPages = 1;
 $apiSort = 'updated_at';
 $apiDir = 'DESC';
 $bankSort = 'id';
@@ -376,6 +388,9 @@ function admin_ajax_upload(): void
 
         $file = $_FILES['file'] ?? [];
         $mimeType = is_file($file['tmp_name'] ?? '') ? (mime_content_type($file['tmp_name']) ?: '') : '';
+        if ($typeMedia === 'coc_images' && strpos($mimeType, 'image/') !== 0) {
+            throw new RuntimeException('Vui lòng chọn tệp ảnh COC.');
+        }
         if (in_array($typeMedia, ['song_avatar', 'artist_avatar', 'genre_avatar'], true) && strpos($mimeType, 'image/') !== 0) {
             throw new RuntimeException('Vui lòng chọn tệp ảnh.');
         }
@@ -3757,7 +3772,7 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
             $backupItems = admin_backup_list_items();
         }
 
-        if (in_array($section, ['apps', 'music', 'pages', 'country', 'cloud'], true)) {
+        if (in_array($section, ['apps', 'music', 'pages', 'users', 'country', 'cloud'], true)) {
             $languageOptions = admin_fetch_language_options($pdo instanceof PDO ? $pdo : null);
         }
 
@@ -3835,6 +3850,17 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
                 $message = 'Đã xóa acc.';
             }
 
+            if ($section === 'coc' && $action === 'delete_coc_object') {
+                $objectId = trim((string) ($_POST['id'] ?? ''));
+                if (!preg_match('/^\d+$/', $objectId)) {
+                    throw new RuntimeException('ID đối tượng không hợp lệ.');
+                }
+
+                $stmt = $pdo->prepare('DELETE FROM coc_object WHERE id = ?');
+                $stmt->execute([$objectId]);
+                $message = 'Đã xóa đối tượng.';
+            }
+
             if ($section === 'coc' && $action === 'delete_failed_coc_orders') {
                 $stmt = $pdo->prepare("DELETE FROM coc_orders WHERE COALESCE(status, '') <> 'COMPLETED'");
                 $stmt->execute();
@@ -3874,6 +3900,35 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
                     $stmt = $pdo->prepare('INSERT INTO coc (name, hall, data, avatar, photos, username, password, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
                     $stmt->execute([$name, $hall, $data, $avatar, $photos, $username, $password, $price]);
                     $message = 'Đã thêm acc mới.';
+                }
+            }
+
+            if ($section === 'coc' && $action === 'save_coc_object') {
+                $originalId = trim((string) ($_POST['original_id'] ?? ''));
+                $objectId = trim((string) ($_POST['id'] ?? ''));
+                $name = trim((string) ($_POST['name'] ?? ''));
+                $icon = trim((string) ($_POST['icon'] ?? ''));
+                $photoLevels = coc_decode_photos(coc_photos_to_json((string) ($_POST['photo_levels'] ?? '')));
+
+                if (!preg_match('/^\d+$/', $objectId) || (int) $objectId < 1) {
+                    throw new RuntimeException('ID đối tượng phải là số nguyên dương.');
+                }
+                if ($name === '') {
+                    throw new RuntimeException('Vui lòng nhập tên đối tượng.');
+                }
+
+                $photoLevelsJson = json_encode(array_values($photoLevels), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                if ($originalId !== '') {
+                    if (!preg_match('/^\d+$/', $originalId)) {
+                        throw new RuntimeException('ID đối tượng gốc không hợp lệ.');
+                    }
+                    $stmt = $pdo->prepare('UPDATE coc_object SET id = ?, name = ?, icon = ?, photo_levels = ? WHERE id = ?');
+                    $stmt->execute([$objectId, $name, $icon, $photoLevelsJson, $originalId]);
+                    $message = 'Đã cập nhật đối tượng.';
+                } else {
+                    $stmt = $pdo->prepare('INSERT INTO coc_object (id, name, icon, photo_levels) VALUES (?, ?, ?, ?)');
+                    $stmt->execute([$objectId, $name, $icon, $photoLevelsJson]);
+                    $message = 'Đã thêm đối tượng mới.';
                 }
             }
 
@@ -6073,8 +6128,14 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
             }
         }
 
-        if ($section === 'coc' && $editId > 0) {
+        if ($section === 'coc' && $cocTab === 'accounts' && $editId > 0) {
             $editing = coc_fetch_account($pdo, $editId);
+        }
+
+        if ($section === 'coc' && $cocTab === 'objects' && $editKey !== '') {
+            $stmt = $pdo->prepare('SELECT * FROM coc_object WHERE id = ?');
+            $stmt->execute([$editKey]);
+            $editingCocObject = $stmt->fetch() ?: null;
         }
 
         if ($section === 'apps' && $editKey !== '') {
@@ -6305,6 +6366,9 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
 
         $accounts = $section === 'coc'
             ? $pdo->query('SELECT * FROM coc ORDER BY ' . admin_order_by($accountSortColumns, $accountSort, $accountDir))->fetchAll()
+            : [];
+        $cocObjects = ($section === 'coc' && $cocTab === 'objects')
+            ? $pdo->query('SELECT * FROM coc_object ORDER BY id ASC')->fetchAll()
             : [];
         $orders = ($section === 'coc' && $cocTab === 'orders')
             ? $pdo->query('
@@ -6596,9 +6660,49 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
         $pages = $section === 'pages'
             ? $homePdo->query('SELECT * FROM page ORDER BY ' . admin_order_by($pageSortColumns, $pageSort, $pageDir) . ', id DESC')->fetchAll()
             : [];
-        $users = $section === 'users'
-            ? $homePdo->query('SELECT * FROM users ORDER BY ' . admin_order_by($userSortColumns, $userSort, $userDir) . ', id DESC')->fetchAll()
-            : [];
+        if ($section === 'users') {
+            $userWhere = [];
+            $userParams = [];
+            if ($userSearch !== '') {
+                $userWhere[] = '(id LIKE :user_q_id OR name LIKE :user_q_name OR email LIKE :user_q_email OR phone LIKE :user_q_phone)';
+                $userSearchValue = '%' . $userSearch . '%';
+                $userParams[':user_q_id'] = $userSearchValue;
+                $userParams[':user_q_name'] = $userSearchValue;
+                $userParams[':user_q_email'] = $userSearchValue;
+                $userParams[':user_q_phone'] = $userSearchValue;
+            }
+            if ($userLangFilter !== '') {
+                $userWhere[] = 'lang = :user_lang';
+                $userParams[':user_lang'] = $userLangFilter;
+            }
+            if ($userTypeFilter !== '') {
+                $userWhere[] = 'type = :user_type';
+                $userParams[':user_type'] = $userTypeFilter;
+            }
+            if ($userRoleFilter !== '') {
+                $userWhere[] = 'role = :user_role';
+                $userParams[':user_role'] = $userRoleFilter;
+            }
+            $userWhereSql = $userWhere ? ' WHERE ' . implode(' AND ', $userWhere) : '';
+            $userCountStmt = $homePdo->prepare('SELECT COUNT(*) FROM users' . $userWhereSql);
+            $userCountStmt->execute($userParams);
+            $userTotal = (int) $userCountStmt->fetchColumn();
+            $userTotalPages = max(1, (int) ceil($userTotal / $userPerPage));
+            $userPage = min($userPage, $userTotalPages);
+            $userOffset = ($userPage - 1) * $userPerPage;
+            $userStmt = $homePdo->prepare('SELECT * FROM users' . $userWhereSql . ' ORDER BY ' . admin_order_by($userSortColumns, $userSort, $userDir) . ', id DESC LIMIT :limit OFFSET :offset');
+            foreach ($userParams as $paramKey => $paramValue) {
+                $userStmt->bindValue($paramKey, $paramValue);
+            }
+            $userStmt->bindValue(':limit', $userPerPage, PDO::PARAM_INT);
+            $userStmt->bindValue(':offset', $userOffset, PDO::PARAM_INT);
+            $userStmt->execute();
+            $users = $userStmt->fetchAll();
+            $userTypeOptions = $homePdo->query("SELECT DISTINCT type FROM users WHERE TRIM(COALESCE(type, '')) <> '' ORDER BY type ASC")->fetchAll(PDO::FETCH_COLUMN);
+            $userRoleOptions = $homePdo->query("SELECT DISTINCT role FROM users WHERE TRIM(COALESCE(role, '')) <> '' ORDER BY role ASC")->fetchAll(PDO::FETCH_COLUMN);
+        } else {
+            $users = [];
+        }
         $apiConfigs = $section === 'api'
             ? $homePdo->query('
                 SELECT api_config.*, sites.name AS site_name, sites.url AS site_url
@@ -6899,7 +7003,7 @@ $trafficRows = [
     ['label' => 'CarrotCloud', 'url' => 'https://cloud.carrot28.com/', 'metrics' => $trafficMetrics['cloud']],
     ['label' => 'Tổng cộng', 'url' => '', 'metrics' => $trafficMetrics['total']],
 ];
-$useSelect2 = $section === 'overview' || $section === 'apps' || $section === 'ebook' || $section === 'rom' || $section === 'music' || $section === 'pages' || $section === 'cloud' || ($section === 'country' && $countryTab === 'labels') || ($section === 'sites' && $sitesTab === 'google_search');
+$useSelect2 = $section === 'overview' || $section === 'apps' || $section === 'ebook' || $section === 'rom' || $section === 'music' || $section === 'pages' || $section === 'users' || $section === 'cloud' || ($section === 'country' && $countryTab === 'labels') || ($section === 'sites' && $sitesTab === 'google_search');
 $useJquery = $useSelect2 || $section === 'coc';
 $sectionCreateUrls = [
     'apps' => 'index.php?section=apps',
@@ -7075,6 +7179,17 @@ $sectionCreateUrls = [
         .music-song-cell a{flex:0 0 auto}
         .music-song-text{min-width:0;max-width:100%}
         .music-song-name,.music-song-id{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .user-list-table{min-width:920px;table-layout:fixed}
+        .user-list-table th:nth-child(1){width:58px}
+        .user-list-table th:nth-child(2){width:25%}
+        .user-list-table th:nth-child(3){width:28%}
+        .user-list-table th:nth-child(4){width:82px}
+        .user-list-table th:nth-child(5){width:92px}
+        .user-list-table th:nth-child(6){width:142px}
+        .user-list-table th:nth-child(7){width:86px}
+        .user-list-identity{min-width:0}
+        .user-list-name,.user-list-email{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .user-list-actions{white-space:nowrap}
         .form-control.admin-field-highlight,.select2-container.admin-field-highlight .select2-selection{animation:adminFieldHighlight 1.35s ease-out;border-color:#f59e0b!important;box-shadow:0 0 0 .22rem rgba(245,158,11,.24)!important}
         @keyframes adminFieldHighlight{0%{background:#fff7ed;border-color:#f59e0b;box-shadow:0 0 0 .28rem rgba(245,158,11,.32)}65%{background:#fff7ed}100%{background:#fff;border-color:rgba(15,23,42,.16);box-shadow:none}}
         .table tbody tr.admin-row-editing>*,.table tbody tr.coc-account-row-editing>*{--bs-table-bg:#fff7ed;--bs-table-striped-bg:#fff7ed;box-shadow:inset 0 1px 0 rgba(245,158,11,.32),inset 0 -1px 0 rgba(245,158,11,.32)}
@@ -7083,8 +7198,12 @@ $sectionCreateUrls = [
         .coc-photo-item{display:grid;grid-template-columns:76px minmax(0,1fr);gap:.65rem;align-items:center;border:1px solid rgba(15,23,42,.1);border-radius:8px;background:#f8fafc;padding:.55rem}
         .coc-photo-preview{display:flex;align-items:center;justify-content:center;width:76px;height:56px;border:1px solid rgba(15,23,42,.1);border-radius:8px;background:#fff;color:#94a3b8;overflow:hidden}
         .coc-photo-preview img{width:100%;height:100%;object-fit:cover}
+        .coc-photo-item>div:last-child{min-width:0}
         .coc-photo-item .input-group{min-width:0}
         .coc-photo-item .form-control{min-width:0}
+        .coc-photo-item.is-dragging{opacity:.45;border-color:#f59e0b}
+        .js-coc-photo-drag{cursor:grab}
+        .js-coc-photo-drag:active{cursor:grabbing}
         .rom-file-item{border:1px solid rgba(15,23,42,.1);border-radius:8px;background:#f8fafc;padding:.65rem}
         .rom-file-title{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.55rem}
         .rom-file-title strong{min-width:0}
@@ -7479,23 +7598,42 @@ if (window.jQuery) {
 
         const syncCocPhotos = ($field) => {
             const urls = [];
-            $field.find('.js-coc-photo-url').each(function () {
+            $field.find('.js-coc-photo-url').each(function (index) {
                 const value = $.trim($(this).val() || '');
                 if (value) {
                     urls.push(value);
                 }
+                $(this).closest('.js-coc-photo-item').find('.js-coc-photo-level-label').text(`Level ${index + 1}`);
+            });
+            $field.find('.js-coc-photo-move-up').prop('disabled', function () {
+                return $(this).closest('.js-coc-photo-item').is(':first-child');
+            });
+            $field.find('.js-coc-photo-move-down').prop('disabled', function () {
+                return $(this).closest('.js-coc-photo-item').is(':last-child');
             });
             $field.find('.js-coc-photos-source').val(urls.join('\n')).trigger('change');
         };
 
-        const createCocPhotoItem = (url = '', typeMedia = 'coc_images') => {
+        const createCocPhotoItem = (url = '', typeMedia = 'coc_images', sortable = false, levels = false) => {
+            const sortControls = sortable ? `
+                <button class="btn btn-light js-coc-photo-drag" type="button" title="Kéo để sắp xếp" aria-label="Kéo để sắp xếp"><i data-lucide="grip-vertical" style="width:16px;height:16px"></i></button>
+            ` : '';
+            const moveControls = sortable ? `
+                <button class="btn btn-light js-coc-photo-move-up" type="button" title="Đưa lên" aria-label="Đưa lên"><i data-lucide="arrow-up" style="width:16px;height:16px"></i></button>
+                <button class="btn btn-light js-coc-photo-move-down" type="button" title="Đưa xuống" aria-label="Đưa xuống"><i data-lucide="arrow-down" style="width:16px;height:16px"></i></button>
+            ` : '';
             const $item = $(`
-                <div class="coc-photo-item js-coc-photo-item">
+                <div class="coc-photo-item js-coc-photo-item" ${sortable ? 'draggable="true"' : ''}>
                     <div class="coc-photo-preview"></div>
-                    <div class="input-group">
-                        <input class="form-control js-coc-photo-url" placeholder="Image URL">
-                        <button class="btn btn-secondary js-coc-photo-upload" type="button" data-type-media="${typeMedia}" data-accept="image/*" title="Upload ảnh" aria-label="Upload ảnh"><i data-lucide="upload" style="width:16px;height:16px"></i></button>
-                        <button class="btn btn-outline-danger js-coc-photo-remove" type="button" title="Xóa item ảnh" aria-label="Xóa item ảnh"><i data-lucide="trash-2" style="width:16px;height:16px"></i></button>
+                    <div class="min-w-0">
+                        ${levels ? '<div class="small fw-bold text-muted mb-1 js-coc-photo-level-label"></div>' : ''}
+                        <div class="input-group">
+                            ${sortControls}
+                            <input class="form-control js-coc-photo-url" placeholder="Image URL">
+                            <button class="btn btn-secondary js-coc-photo-upload" type="button" data-type-media="${typeMedia}" data-accept="image/*" title="Upload ảnh" aria-label="Upload ảnh"><i data-lucide="upload" style="width:16px;height:16px"></i></button>
+                            ${moveControls}
+                            <button class="btn btn-outline-danger js-coc-photo-remove" type="button" title="Xóa item ảnh" aria-label="Xóa item ảnh"><i data-lucide="trash-2" style="width:16px;height:16px"></i></button>
+                        </div>
                     </div>
                 </div>
             `);
@@ -7516,10 +7654,51 @@ if (window.jQuery) {
 
         $(document).on('click', '.js-coc-photo-add', function () {
             const $field = $(this).closest('.js-coc-photos-field');
-            $field.find('.js-coc-photos-list').append(createCocPhotoItem('', $field.data('typeMedia') || 'coc_images'));
+            $field.find('.js-coc-photos-list').append(createCocPhotoItem(
+                '',
+                $field.data('typeMedia') || 'coc_images',
+                $field.data('sortable') === true,
+                $field.data('levels') === true
+            ));
             if (window.lucide) {
                 lucide.createIcons();
             }
+            syncCocPhotos($field);
+        });
+
+        $(document).on('click', '.js-coc-photo-move-up, .js-coc-photo-move-down', function () {
+            const $item = $(this).closest('.js-coc-photo-item');
+            const $field = $item.closest('.js-coc-photos-field');
+            if ($(this).hasClass('js-coc-photo-move-up')) {
+                $item.prev('.js-coc-photo-item').before($item);
+            } else {
+                $item.next('.js-coc-photo-item').after($item);
+            }
+            syncCocPhotos($field);
+        });
+
+        let draggedCocPhotoItem = null;
+        $(document).on('dragstart', '.js-coc-photos-field[data-sortable="true"] .js-coc-photo-item', function (event) {
+            draggedCocPhotoItem = this;
+            $(this).addClass('is-dragging');
+            event.originalEvent.dataTransfer.effectAllowed = 'move';
+        });
+        $(document).on('dragover', '.js-coc-photos-field[data-sortable="true"] .js-coc-photo-item', function (event) {
+            event.preventDefault();
+            if (!draggedCocPhotoItem || draggedCocPhotoItem === this) {
+                return;
+            }
+            const rect = this.getBoundingClientRect();
+            if (event.originalEvent.clientY < rect.top + rect.height / 2) {
+                this.before(draggedCocPhotoItem);
+            } else {
+                this.after(draggedCocPhotoItem);
+            }
+        });
+        $(document).on('dragend', '.js-coc-photos-field[data-sortable="true"] .js-coc-photo-item', function () {
+            const $field = $(this).closest('.js-coc-photos-field');
+            $(this).removeClass('is-dragging');
+            draggedCocPhotoItem = null;
             syncCocPhotos($field);
         });
 

@@ -4,6 +4,9 @@
                     <a class="nav-link <?= $cocTab === 'accounts' ? 'active' : '' ?>" href="index.php?section=coc&tab=accounts">Các Tài khoản</a>
                 </li>
                 <li class="nav-item">
+                    <a class="nav-link <?= $cocTab === 'objects' ? 'active' : '' ?>" href="index.php?section=coc&tab=objects">Đối tượng</a>
+                </li>
+                <li class="nav-item">
                     <a class="nav-link <?= $cocTab === 'orders' ? 'active' : '' ?>" href="index.php?section=coc&tab=orders">Đơn Đặt hàng</a>
                 </li>
             </ul>
@@ -223,6 +226,127 @@
                             </table>
                         </div>
                         <?= admin_pagination($cocPageParams, 'coc_page', $cocPage, $cocTotalPages, 'Phân trang acc') ?>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
+
+            <?php if ($cocTab === 'objects'): ?>
+            <?php
+            $cocObjectPhotoLevels = coc_decode_photos($editingCocObject['photo_levels'] ?? null);
+            if (!$cocObjectPhotoLevels) {
+                $cocObjectPhotoLevels = [''];
+            }
+            ?>
+            <div class="row g-4">
+                <div class="col-xl-5">
+                    <form class="glass-panel p-4" method="post">
+                        <input type="hidden" name="action" value="save_coc_object">
+                        <input type="hidden" name="original_id" value="<?= htmlspecialchars((string) ($editingCocObject['id'] ?? '')) ?>">
+                        <h2 class="h5 mb-3"><?= $editingCocObject ? 'Cập nhật đối tượng' : 'Thêm đối tượng mới' ?></h2>
+
+                        <div class="row g-3">
+                            <div class="col-md-5">
+                                <label class="form-label" for="coc_object_id">ID</label>
+                                <input class="form-control" id="coc_object_id" name="id" type="number" min="1" step="1" value="<?= htmlspecialchars((string) ($editingCocObject['id'] ?? '')) ?>" required>
+                            </div>
+                            <div class="col-md-7">
+                                <label class="form-label" for="coc_object_name">Tên</label>
+                                <input class="form-control" id="coc_object_name" name="name" value="<?= htmlspecialchars($editingCocObject['name'] ?? '') ?>" required>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 mt-3">
+                            <label class="form-label" for="coc_object_icon">Icon URL</label>
+                            <div class="input-group">
+                                <input class="form-control" id="coc_object_icon" name="icon" value="<?= htmlspecialchars($editingCocObject['icon'] ?? '') ?>">
+                                <button class="btn btn-secondary js-upload" type="button" data-target="coc_object_icon" data-type-media="coc_images" data-mode="replace" data-accept="image/*">Upload</button>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 js-coc-photos-field" data-type-media="coc_images" data-sortable="true" data-levels="true">
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                <label class="form-label mb-0" for="coc_object_photo_levels">Ảnh theo level</label>
+                                <button class="btn btn-sm btn-secondary js-coc-photo-add" type="button">
+                                    <i data-lucide="plus" style="width:16px;height:16px"></i>
+                                    Thêm ảnh
+                                </button>
+                            </div>
+                            <div class="small text-muted mb-2">Thứ tự ảnh tương ứng Level 1, Level 2, Level 3… Có thể kéo hoặc dùng nút mũi tên để sắp xếp.</div>
+                            <textarea class="visually-hidden js-coc-photos-source" id="coc_object_photo_levels" name="photo_levels"><?= htmlspecialchars(implode("\n", $cocObjectPhotoLevels)) ?></textarea>
+                            <div class="vstack gap-2 js-coc-photos-list">
+                                <?php foreach ($cocObjectPhotoLevels as $levelIndex => $photoUrl): ?>
+                                    <div class="coc-photo-item js-coc-photo-item" draggable="true">
+                                        <div class="coc-photo-preview">
+                                            <?php if ($photoUrl !== ''): ?>
+                                                <img src="<?= htmlspecialchars($photoUrl) ?>" alt="">
+                                            <?php else: ?>
+                                                <i data-lucide="image" style="width:22px;height:22px"></i>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="min-w-0">
+                                            <div class="small fw-bold text-muted mb-1 js-coc-photo-level-label">Level <?= (int) $levelIndex + 1 ?></div>
+                                            <div class="input-group">
+                                                <button class="btn btn-light js-coc-photo-drag" type="button" title="Kéo để sắp xếp" aria-label="Kéo để sắp xếp"><i data-lucide="grip-vertical" style="width:16px;height:16px"></i></button>
+                                                <input class="form-control js-coc-photo-url" value="<?= htmlspecialchars($photoUrl) ?>" placeholder="Image URL">
+                                                <button class="btn btn-secondary js-coc-photo-upload" type="button" data-type-media="coc_images" data-accept="image/*" title="Upload ảnh" aria-label="Upload ảnh"><i data-lucide="upload" style="width:16px;height:16px"></i></button>
+                                                <button class="btn btn-light js-coc-photo-move-up" type="button" title="Đưa lên" aria-label="Đưa lên"><i data-lucide="arrow-up" style="width:16px;height:16px"></i></button>
+                                                <button class="btn btn-light js-coc-photo-move-down" type="button" title="Đưa xuống" aria-label="Đưa xuống"><i data-lucide="arrow-down" style="width:16px;height:16px"></i></button>
+                                                <button class="btn btn-outline-danger js-coc-photo-remove" type="button" title="Xóa ảnh level" aria-label="Xóa ảnh level"><i data-lucide="trash-2" style="width:16px;height:16px"></i></button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+
+                        <button class="btn <?= $editingCocObject ? 'btn-warning' : 'btn-success' ?> fw-bold w-100" type="submit"><?= $editingCocObject ? 'Lưu cập nhật' : 'Thêm đối tượng' ?></button>
+                        <?php if ($editingCocObject): ?>
+                            <a class="btn btn-light fw-bold w-100 mt-2" href="index.php?section=coc&tab=objects">Hủy cập nhật</a>
+                        <?php endif; ?>
+                    </form>
+                </div>
+
+                <div class="col-xl-7">
+                    <div class="glass-panel p-4">
+                        <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+                            <h2 class="h5 mb-0">Danh sách đối tượng</h2>
+                            <span class="badge text-bg-secondary"><?= number_format(count($cocObjects)) ?> đối tượng</span>
+                        </div>
+                        <div class="table-responsive-sm">
+                            <table class="table table-striped table-hover table-sm align-middle">
+                                <thead><tr><th>ID</th><th>Đối tượng</th><th>Ảnh level</th><th></th></tr></thead>
+                                <tbody>
+                                <?php foreach ($cocObjects as $cocObject): ?>
+                                    <?php
+                                    $objectLevelPhotos = coc_decode_photos($cocObject['photo_levels'] ?? null);
+                                    $isEditingObject = $editingCocObject && (string) $editingCocObject['id'] === (string) $cocObject['id'];
+                                    ?>
+                                    <tr class="<?= $isEditingObject ? 'admin-row-editing' : '' ?>">
+                                        <td class="font-monospace"><?= htmlspecialchars((string) $cocObject['id']) ?></td>
+                                        <td>
+                                            <div class="d-flex align-items-center gap-3">
+                                                <?php if (!empty($cocObject['icon'])): ?><img src="<?= htmlspecialchars($cocObject['icon']) ?>" alt="" width="54" height="54" class="rounded-2 object-fit-cover"><?php endif; ?>
+                                                <strong><?= htmlspecialchars($cocObject['name']) ?></strong>
+                                            </div>
+                                        </td>
+                                        <td><span class="badge text-bg-light"><?= count($objectLevelPhotos) ?> ảnh</span></td>
+                                        <td class="text-end">
+                                            <div class="d-inline-flex align-items-center gap-2 flex-nowrap">
+                                                <a class="btn btn-sm btn-warning" href="index.php?section=coc&tab=objects&edit=<?= urlencode((string) $cocObject['id']) ?>" title="Cập nhật" aria-label="Cập nhật"><i data-lucide="pencil" style="width:16px;height:16px"></i></a>
+                                                <form class="js-delete" method="post" data-confirm="Xóa đối tượng này?">
+                                                    <input type="hidden" name="action" value="delete_coc_object">
+                                                    <input type="hidden" name="id" value="<?= htmlspecialchars((string) $cocObject['id']) ?>">
+                                                    <button class="btn btn-sm btn-danger" type="submit" title="Xóa" aria-label="Xóa"><i data-lucide="trash-2" style="width:16px;height:16px"></i></button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                <?php if (!$cocObjects): ?><tr><td colspan="4" class="text-center muted-text py-4">Chưa có đối tượng.</td></tr><?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
