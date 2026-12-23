@@ -1,4 +1,47 @@
             <?php if ($section === 'users'): ?>
+            <nav class="nav nav-tabs mb-3" aria-label="Quản lý user">
+                <a class="nav-link <?= !$userReview ? 'active' : '' ?>" href="index.php?section=users">Tất cả users</a>
+                <a class="nav-link <?= $userReview ? 'active' : '' ?>" href="index.php?section=users&amp;user_tab=review">
+                    Kiểm duyệt <span class="badge text-bg-secondary"><?= number_format($pendingCount) ?></span>
+                </a>
+            </nav>
+            <?php if ($userReview): ?>
+            <div class="glass-panel p-4">
+                <h2 class="h5">Liên hệ CallEarth chờ duyệt</h2>
+                <p class="muted-text">Sau khi duyệt, tên, số điện thoại, email và quốc gia sẽ hiển thị trong Phone directory.</p>
+                <div class="table-responsive">
+                    <table class="table table-striped align-middle">
+                        <thead><tr><th>Tên</th><th>Điện thoại</th><th>Email</th><th>Quốc gia</th><th>Ngày gửi</th><th class="text-end">Thao tác</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($pendingContacts as $contact): ?>
+                            <tr>
+                                <td><?= htmlspecialchars($contact['name'] ?? '') ?></td>
+                                <td><?= htmlspecialchars($contact['phone']) ?></td>
+                                <td><?= htmlspecialchars($contact['email'] ?: 'Chưa có (bản nháp cũ)') ?></td>
+                                <td><?= htmlspecialchars($contact['country_name'] ?: '—') ?></td>
+                                <td><?= htmlspecialchars($contact['created_at'] ?? '') ?></td>
+                                <td>
+                                    <form method="post" class="d-flex justify-content-end gap-2 text-nowrap">
+                                        <input type="hidden" name="action" value="review_contact">
+                                        <input type="hidden" name="token" value="<?= htmlspecialchars($_SESSION['callearth_review_token']) ?>">
+                                        <input type="hidden" name="source" value="<?= htmlspecialchars($contact['source']) ?>">
+                                        <input type="hidden" name="id" value="<?= (int) $contact['id'] ?>">
+                                        <button class="btn btn-sm btn-success" name="decision" value="approve">Phê duyệt</button>
+                                        <button class="btn btn-sm btn-outline-danger" name="decision" value="reject"
+                                            onclick="return confirm('Từ chối liên hệ này và bỏ khỏi danh sách chờ duyệt?')">Từ chối</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (!$pendingContacts): ?>
+                            <tr><td colspan="6" class="text-center py-4">Không có liên hệ chờ duyệt.</td></tr>
+                        <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?= admin_pagination(['section' => 'users', 'user_tab' => 'review'], 'user_page', $userPage, $userTotalPages, 'Phân trang kiểm duyệt') ?>
+            </div>
+            <?php else: ?>
             <div class="row g-4">
                 <div class="col-xl-4">
                     <form class="glass-panel p-4" method="post">
@@ -199,4 +242,5 @@
                     </div>
                 </div>
             </div>
+            <?php endif; ?>
             <?php endif; ?>

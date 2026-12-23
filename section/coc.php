@@ -292,6 +292,7 @@
                                                 <button class="btn btn-secondary js-coc-photo-upload" type="button" data-type-media="coc_images" data-accept="image/*" title="Upload ảnh" aria-label="Upload ảnh"><i data-lucide="upload" style="width:16px;height:16px"></i></button>
                                                 <button class="btn btn-light js-coc-photo-move-up" type="button" title="Đưa lên" aria-label="Đưa lên"><i data-lucide="arrow-up" style="width:16px;height:16px"></i></button>
                                                 <button class="btn btn-light js-coc-photo-move-down" type="button" title="Đưa xuống" aria-label="Đưa xuống"><i data-lucide="arrow-down" style="width:16px;height:16px"></i></button>
+                                                <button class="btn btn-light js-coc-photo-duplicate" type="button" title="Nhân đôi ảnh level" aria-label="Nhân đôi ảnh level"><i data-lucide="copy" style="width:16px;height:16px"></i></button>
                                                 <button class="btn btn-outline-danger js-coc-photo-remove" type="button" title="Xóa ảnh level" aria-label="Xóa ảnh level"><i data-lucide="trash-2" style="width:16px;height:16px"></i></button>
                                             </div>
                                         </div>

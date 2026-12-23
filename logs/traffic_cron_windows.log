@@ -4068,3 +4068,201 @@ operable program or batch file.
         }
     }
 }
+{
+    "status": "success",
+    "delete_raw": true,
+    "delete_created": true,
+    "databases": {
+        "main": {
+            "through_date": "2026-12-17",
+            "max_days": 0,
+            "total_pending_days": 1,
+            "processed_days": 1,
+            "has_more": false,
+            "items": [
+                {
+                    "date": "2026-12-17",
+                    "sites": 5,
+                    "deleted_daily": 8720,
+                    "deleted_hourly": 11547,
+                    "skipped": false
+                }
+            ]
+        }
+    },
+    "created_orders": {
+        "total": 3730,
+        "items": {
+            "App": 39,
+            "Âm nhạc": 3691,
+            "Sách": 0,
+            "Cloud": 0,
+            "COC": 0
+        }
+    }
+}
+{
+    "status": "success",
+    "delete_raw": true,
+    "delete_created": true,
+    "databases": {
+        "main": {
+            "through_date": "2026-12-18",
+            "max_days": 0,
+            "total_pending_days": 1,
+            "processed_days": 1,
+            "has_more": false,
+            "items": [
+                {
+                    "date": "2026-12-18",
+                    "sites": 6,
+                    "deleted_daily": 7827,
+                    "deleted_hourly": 10697,
+                    "skipped": false
+                }
+            ]
+        }
+    },
+    "created_orders": {
+        "total": 1073,
+        "items": {
+            "App": 100,
+            "Âm nhạc": 949,
+            "Sách": 24,
+            "Cloud": 0,
+            "COC": 0
+        }
+    }
+}
+{
+    "status": "success",
+    "delete_raw": true,
+    "delete_created": true,
+    "databases": {
+        "main": {
+            "through_date": "2026-12-19",
+            "max_days": 0,
+            "total_pending_days": 1,
+            "processed_days": 1,
+            "has_more": false,
+            "items": [
+                {
+                    "date": "2026-12-19",
+                    "sites": 6,
+                    "deleted_daily": 9141,
+                    "deleted_hourly": 11723,
+                    "skipped": false
+                }
+            ]
+        }
+    },
+    "created_orders": {
+        "total": 2029,
+        "items": {
+            "App": 149,
+            "Âm nhạc": 1857,
+            "Sách": 23,
+            "Cloud": 0,
+            "COC": 0
+        }
+    }
+}
+{
+    "status": "success",
+    "delete_raw": true,
+    "delete_created": true,
+    "databases": {
+        "main": {
+            "through_date": "2026-12-20",
+            "max_days": 0,
+            "total_pending_days": 1,
+            "processed_days": 1,
+            "has_more": false,
+            "items": [
+                {
+                    "date": "2026-12-20",
+                    "sites": 4,
+                    "deleted_daily": 9814,
+                    "deleted_hourly": 11626,
+                    "skipped": false
+                }
+            ]
+        }
+    },
+    "created_orders": {
+        "total": 2654,
+        "items": {
+            "App": 309,
+            "Âm nhạc": 2338,
+            "Sách": 7,
+            "Cloud": 0,
+            "COC": 0
+        }
+    }
+}
+{
+    "status": "success",
+    "delete_raw": true,
+    "delete_created": true,
+    "databases": {
+        "main": {
+            "through_date": "2026-12-21",
+            "max_days": 0,
+            "total_pending_days": 1,
+            "processed_days": 1,
+            "has_more": false,
+            "items": [
+                {
+                    "date": "2026-12-21",
+                    "sites": 5,
+                    "deleted_daily": 6880,
+                    "deleted_hourly": 7361,
+                    "skipped": false
+                }
+            ]
+        }
+    },
+    "created_orders": {
+        "total": 2656,
+        "items": {
+            "App": 46,
+            "Âm nhạc": 2586,
+            "Sách": 24,
+            "Cloud": 0,
+            "COC": 0
+        }
+    }
+}
+{
+    "status": "success",
+    "delete_raw": true,
+    "delete_created": true,
+    "databases": {
+        "main": {
+            "through_date": "2026-12-22",
+            "max_days": 0,
+            "total_pending_days": 1,
+            "processed_days": 1,
+            "has_more": false,
+            "items": [
+                {
+                    "date": "2026-12-22",
+                    "sites": 6,
+                    "deleted_daily": 7442,
+                    "deleted_hourly": 8040,
+                    "skipped": false
+                }
+            ]
+        }
+    },
+    "created_orders": {
+        "total": 4334,
+        "items": {
+            "App": 82,
+            "Âm nhạc": 4248,
+            "Sách": 4,
+            "Cloud": 0,
+            "COC": 0
+        }
+    }
+}

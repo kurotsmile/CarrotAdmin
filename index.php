@@ -258,6 +258,9 @@ $userTypeOptions = [];
 $userRoleOptions = [];
 $userPage = max(1, (int) ($_GET['user_page'] ?? 1));
 $userPerPage = 50;
+$userReview = ($_GET['user_tab'] ?? '') === 'review';
+$pendingCount = 0;
+$pendingContacts = [];
 $userTotal = 0;
 $userTotalPages = 1;
 $apiSort = 'updated_at';
@@ -3804,6 +3807,8 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
 
         if ($section === 'users') {
             admin_ensure_user_table($homePdo);
+            require_once __DIR__ . '/includes/callearth.php';
+            $_SESSION['callearth_review_token'] ??= bin2hex(random_bytes(32));
         }
 
         if ($section === 'api') {
@@ -5563,6 +5568,23 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
                 }
             }
 
+            if ($section === 'users' && $userReview && $action === 'review_contact') {
+                $decision = $_POST['decision'] ?? '';
+                $source = $_POST['source'] ?? '';
+                if (!hash_equals($_SESSION['callearth_review_token'], (string) ($_POST['token'] ?? ''))
+                    || !in_array($decision, ['approve', 'reject'], true)
+                    || !in_array($source, ['legacy', 'pending'], true)) {
+                    throw new RuntimeException('Yêu cầu kiểm duyệt không hợp lệ.');
+                }
+                try {
+                    callearth_review($homePdo, (int) ($_POST['id'] ?? 0), $source === 'legacy', $decision === 'approve');
+                    $message = $decision === 'approve' ? 'Đã duyệt liên hệ.' : 'Đã từ chối liên hệ.';
+                } catch (RuntimeException $e) {
+                    if ($e instanceof PDOException) throw $e;
+                    $error = $e->getMessage();
+                }
+            }
+
             if ($section === 'users' && $action === 'delete_user') {
                 $stmt = $homePdo->prepare('DELETE FROM users WHERE id = ?');
                 $stmt->execute([(int) ($_POST['id'] ?? 0)]);
@@ -6668,6 +6690,23 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
             ? $homePdo->query('SELECT * FROM page ORDER BY ' . admin_order_by($pageSortColumns, $pageSort, $pageDir) . ', id DESC')->fetchAll()
             : [];
         if ($section === 'users') {
+            $pendingCount = (int) $homePdo->query("SELECT (SELECT COUNT(*) FROM callearth_pending)
+                + (SELECT COUNT(*) FROM users WHERE " . CALLEARTH_LEGACY . ")")->fetchColumn();
+        }
+        if ($section === 'users' && $userReview) {
+            $userTotalPages = max(1, (int) ceil($pendingCount / $userPerPage));
+            $userPage = min($userPage, $userTotalPages);
+            $userOffset = ($userPage - 1) * $userPerPage;
+            $pendingContacts = $homePdo->query("
+                SELECT p.id, p.name, p.phone, p.email, p.created_at, 'pending' AS source,
+                       COALESCE(c.name, p.lang) AS country_name
+                FROM callearth_pending p
+                LEFT JOIN country c ON CONCAT(c.lang_key, '-', c.lang_country) = p.lang
+                UNION ALL
+                SELECT id, name, phone, email, created_at, 'legacy' AS source, lang AS country_name FROM users WHERE " . CALLEARTH_LEGACY . "
+                ORDER BY created_at DESC, source, id DESC LIMIT {$userPerPage} OFFSET {$userOffset}
+            ")->fetchAll(PDO::FETCH_ASSOC);
+        } elseif ($section === 'users') {
             $userWhere = [];
             $userParams = [];
             if ($userSearch !== '') {
@@ -7242,6 +7281,7 @@ $sectionCreateUrls = [
                 <a class="list-group-item list-group-item-action <?= $section === 'overview' ? 'active' : '' ?>" href="index.php"><i data-lucide="layout-dashboard"></i><span>Tổng quan</span></a>
                 <a class="list-group-item list-group-item-action <?= $section === 'apps' ? 'active' : '' ?>" href="index.php?section=apps"><i data-lucide="boxes"></i><span>App</span></a>
                 <a class="list-group-item list-group-item-action <?= $section === 'music' ? 'active' : '' ?>" href="index.php?section=music"><i data-lucide="music-2"></i><span>Âm nhạc</span></a>
+                <a class="list-group-item list-group-item-action <?= $section === 'chatbot' ? 'active' : '' ?>" href="index.php?section=chatbot"><i data-lucide="bot"></i><span>Chat Bot AI</span></a>
                 <a class="list-group-item list-group-item-action <?= $section === 'pages' ? 'active' : '' ?>" href="index.php?section=pages"><i data-lucide="file-text"></i><span>Page</span></a>
                 <a class="list-group-item list-group-item-action <?= $section === 'users' ? 'active' : '' ?>" href="index.php?section=users"><i data-lucide="users"></i><span>User</span></a>
                 <a class="list-group-item list-group-item-action <?= $section === 'api' ? 'active' : '' ?>" href="index.php?section=api"><i data-lucide="key-round"></i><span>API</span></a>
@@ -7281,7 +7321,6 @@ $sectionCreateUrls = [
                         <?php endif; ?>
                         <?php if ($section === 'cloud'): ?>
                             <a class="btn btn-success fw-bold" href="https://cloud.carrot28.com/" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" style="width:16px;height:16px"></i> CarrotCloud</a>
-                <a class="list-group-item list-group-item-action <?= $section === 'chatbot' ? 'active' : '' ?>" href="index.php?section=chatbot"><i data-lucide="bot"></i><span>Chat Bot AI</span></a>
                         <?php endif; ?>
                         <?php if ($section === 'coc'): ?>
                             <a class="btn btn-secondary fw-bold" href="https://clanacc.com/" target="_blank" rel="noopener noreferrer">Xem shop</a>
@@ -7640,6 +7679,7 @@ if (window.jQuery) {
                             <input class="form-control js-coc-photo-url" placeholder="Image URL">
                             <button class="btn btn-secondary js-coc-photo-upload" type="button" data-type-media="${typeMedia}" data-accept="image/*" title="Upload ảnh" aria-label="Upload ảnh"><i data-lucide="upload" style="width:16px;height:16px"></i></button>
                             ${moveControls}
+                            ${levels ? '<button class="btn btn-light js-coc-photo-duplicate" type="button" title="Nhân đôi ảnh level" aria-label="Nhân đôi ảnh level"><i data-lucide="copy" style="width:16px;height:16px"></i></button>' : ''}
                             <button class="btn btn-outline-danger js-coc-photo-remove" type="button" title="Xóa item ảnh" aria-label="Xóa item ảnh"><i data-lucide="trash-2" style="width:16px;height:16px"></i></button>
                         </div>
                     </div>
@@ -7660,14 +7700,20 @@ if (window.jQuery) {
             syncCocPhotos($field);
         });
 
-        $(document).on('click', '.js-coc-photo-add', function () {
+        $(document).on('click', '.js-coc-photo-add, .js-coc-photo-duplicate', function () {
             const $field = $(this).closest('.js-coc-photos-field');
-            $field.find('.js-coc-photos-list').append(createCocPhotoItem(
-                '',
+            const $original = $(this).closest('.js-coc-photo-item');
+            const $newItem = createCocPhotoItem(
+                $original.find('.js-coc-photo-url').val() || '',
                 $field.data('typeMedia') || 'coc_images',
                 $field.data('sortable') === true,
                 $field.data('levels') === true
-            ));
+            );
+            if ($original.length) {
+                $original.after($newItem);
+            } else {
+                $field.find('.js-coc-photos-list').append($newItem);
+            }
             if (window.lucide) {
                 lucide.createIcons();
             }

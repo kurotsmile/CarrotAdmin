@@ -392,6 +392,21 @@ $results[] = install_run_step('Chat Bot AI', static function (): void {
     admin_ensure_chatbot_unanswered($homePdo);
 });
 
+$results[] = install_run_step('CallEarth pending contacts', static function (): void {
+    $homePdo = install_carrot_home_pdo();
+    $homePdo->exec("
+        CREATE TABLE IF NOT EXISTS callearth_pending (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(150) NOT NULL,
+            email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL UNIQUE,
+            phone VARCHAR(64) NOT NULL,
+            phone_digits VARCHAR(15) NOT NULL UNIQUE,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $homePdo->exec("ALTER TABLE callearth_pending ADD COLUMN IF NOT EXISTS lang VARCHAR(64) DEFAULT NULL AFTER phone_digits");
+});
+
 $results[] = install_run_step('CarrotHome app rate table', static function (): void {
     $homePdo = install_carrot_home_pdo();
     admin_ensure_app_table($homePdo);
