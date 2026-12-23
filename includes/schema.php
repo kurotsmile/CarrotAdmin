@@ -1775,3 +1775,128 @@ function admin_seed_country_table(PDO $pdo): int
 
     return $count;
 }
+
+/** Explicit CLI migration: back up retired columns outside htdocs before dropping. */
+function admin_remove_chatbot_legacy_fields(PDO $pdo, string $backupDir): string
+{
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $columns = $pdo->query('SHOW COLUMNS FROM chatbot_answer')->fetchAll(PDO::FETCH_COLUMN);
+    $retired = array_values(array_intersect(['face','action','color','icon'], $columns));
+    if (!$retired) return 'Các trường cũ đã được xóa.';
+    if (!is_dir($backupDir) && !mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
+        throw new RuntimeException('Không tạo được thư mục sao lưu.');
+    }
+    $file = $backupDir . DIRECTORY_SEPARATOR . 'chatbot-legacy-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.jsonl';
+    $fp = fopen($file, 'xb');
+    if (!$fp) throw new RuntimeException('Không tạo được bản sao lưu.');
+    $count = 0;
+    try {
+        $rows = $pdo->query('SELECT id,' . implode(',', $retired) . ' FROM chatbot_answer ORDER BY id');
+        while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
+            $line = json_encode($row, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+            if (fwrite($fp, $line) !== strlen($line)) throw new RuntimeException('Không ghi đủ dữ liệu sao lưu.');
+            $count++;
+        }
+        if (!fflush($fp)) throw new RuntimeException('Không hoàn tất được sao lưu.');
+        if (function_exists('fsync') && !fsync($fp)) throw new RuntimeException('Không đồng bộ được bản sao lưu.');
+    } finally {
+        fclose($fp);
+    }
+    if ($count !== (int)$pdo->query('SELECT COUNT(*) FROM chatbot_answer')->fetchColumn()) {
+        throw new RuntimeException('Số bản ghi thay đổi trong lúc sao lưu, chưa xóa cột.');
+    }
+    $pdo->exec('ALTER TABLE chatbot_answer ' . implode(', ', array_map(static fn($name) => 'DROP COLUMN `' . $name . '`', $retired)));
+    return 'Đã sao lưu ' . $count . ' dòng và xóa: ' . implode(', ', $retired);
+}
+
+function admin_ensure_chatbot_emotion_tables(PDO $pdo): void
+{
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chatbot_emotion (
+        code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chatbot_answer_emotion (
+        answer_id BIGINT UNSIGNED PRIMARY KEY,
+        emotion_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        CONSTRAINT fk_chatbot_emotion_answer FOREIGN KEY (answer_id) REFERENCES chatbot_answer(id) ON DELETE CASCADE,
+        CONSTRAINT fk_chatbot_emotion_code FOREIGN KEY (emotion_code) REFERENCES chatbot_emotion(code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chatbot_character (
+        code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        sex TINYINT UNSIGNED NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chatbot_character_image (
+        character_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        emotion_code VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        path VARCHAR(255) CHARACTER SET ascii NOT NULL,
+        PRIMARY KEY(character_code,emotion_code),
+        CONSTRAINT fk_chatbot_image_character FOREIGN KEY(character_code) REFERENCES chatbot_character(code),
+        CONSTRAINT fk_chatbot_image_emotion FOREIGN KEY(emotion_code) REFERENCES chatbot_emotion(code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $seed = $pdo->prepare("INSERT INTO chatbot_emotion(code,name) VALUES(?,?) ON DUPLICATE KEY UPDATE code=code");
+    foreach ([
+        ['buon_khoc','Buồn khóc','hai_yen_buon_khoc'],
+        ['buon_ngu','Buồn ngủ','hai_yen_buon_ngu'],
+        ['gian_doi','Giận dỗi','hai_yen_gian_doi'],
+        ['hanh_phuc','Hạnh phúc','hai_yen_hanh_phuc'],
+        ['hon_gio','Hôn gió','hai_yen_hon_gio'],
+        ['ngac_nhien','Ngạc nhiên','hai_yen_ngac_nhien'],
+        ['ngai_ngung','Ngại ngùng','hai_yen_ngai_ngung'],
+        ['suy_nghi','Suy nghĩ','hai_yen_suy_nghi'],
+        ['tuc_gian','Tức giận','hai_yen_tuc_gian'],
+        ['vay_chao','Vẫy chào','hai_yen_vay_chao']
+        ,['default','Mặc định','hai_yen_original']
+    ] as $emotion) {
+        $seed->execute(array_slice($emotion, 0, 2));
+        $seedImages[] = $emotion;
+    }
+    $pdo->exec("INSERT INTO chatbot_character(code,name,sex) VALUES('hai_yen','Hải Yến',1) ON DUPLICATE KEY UPDATE code=code");
+    $dir = dirname(__DIR__) . '/media/chatbot/hai_yen';
+    if (!is_dir($dir) && !mkdir($dir,0755,true)) throw new RuntimeException('Cannot create chatbot media directory');
+    $imageInsert = $pdo->prepare("INSERT INTO chatbot_character_image(character_code,emotion_code,path) VALUES('hai_yen',?,?) ON DUPLICATE KEY UPDATE character_code=character_code");
+    foreach ($seedImages as [$code,$name,$asset]) {
+        $file = $asset . '.png';
+        $src = dirname(__DIR__,2) . '/CarrotChatbot/app/src/main/res/drawable-nodpi/' . $file;
+        if (!is_file($dir.'/'.$file) && !copy($src,$dir.'/'.$file)) throw new RuntimeException('Cannot copy image: '.$file);
+        $imageInsert->execute([$code,'media/chatbot/hai_yen/'.$file]);
+    }
+}
+
+function admin_ensure_chatbot_search(PDO $pdo): void
+{
+    // Automatically tracks inserts and keyword updates; original keyword remains untouched.
+    $pdo->exec("ALTER TABLE chatbot_question
+        ADD COLUMN IF NOT EXISTS search_key VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci
+          GENERATED ALWAYS AS (TRIM(REGEXP_REPLACE(REPLACE(LOWER(keyword_normalized),'đ','d'),'[^[:alnum:]]+',' '))) STORED,
+        ADD COLUMN IF NOT EXISTS search_word_count SMALLINT UNSIGNED
+          GENERATED ALWAYS AS (CASE WHEN search_key='' THEN 0 ELSE 1+CHAR_LENGTH(search_key)-CHAR_LENGTH(REPLACE(search_key,' ','')) END) STORED,
+        ADD COLUMN IF NOT EXISTS search_folded VARCHAR(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
+          GENERATED ALWAYS AS (REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(search_key,'[àáạảãâầấậẩẫăằắặẳẵ]','a'),'[èéẹẻẽêềếệểễ]','e'),'[ìíịỉĩ]','i'),'[òóọỏõôồốộổỗơờớợởỡ]','o'),'[ùúụủũưừứựửữ]','u'),'[ỳýỵỷỹ]','y')) STORED,
+        ADD INDEX IF NOT EXISTS idx_chatbot_search_key (lang,search_key),
+        ADD INDEX IF NOT EXISTS idx_chatbot_search_words (lang,search_word_count)");
+}
+
+function admin_ensure_chatbot_unanswered(PDO $pdo): void
+{
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chatbot_unanswered (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        lang VARCHAR(12) CHARACTER SET ascii NOT NULL,
+        keyword VARCHAR(500) NOT NULL,
+        keyword_normalized VARCHAR(500) COLLATE utf8mb4_bin NOT NULL,
+        sex_user TINYINT UNSIGNED NOT NULL,
+        sex_character TINYINT UNSIGNED NOT NULL,
+        parent_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        hits INT UNSIGNED NOT NULL DEFAULT 1,
+        state ENUM('pending','resolved') NOT NULL DEFAULT 'pending',
+        resolved_answer_id BIGINT UNSIGNED DEFAULT NULL,
+        first_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        resolved_at DATETIME DEFAULT NULL,
+        UNIQUE KEY uq_chatbot_unanswered (lang,keyword_normalized,sex_user,sex_character,parent_id),
+        KEY idx_unanswered_state (lang,state,last_seen),
+        KEY idx_unanswered_resolved (resolved_answer_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+}

@@ -121,8 +121,15 @@ require __DIR__ . '/../CarrotRom/includes/rom_library.php';
 
 $message = '';
 $error = '';
-$allowedSections = ['overview', 'apps', 'ebook', 'rom', 'music', 'pages', 'users', 'api', 'bank', 'sites', 'coc', 'order', 'country', 'paypal', 'ai_support', 'cloud', 'backup'];
+$allowedSections = ['overview', 'apps', 'ebook', 'rom', 'music', 'pages', 'users', 'api', 'bank', 'sites', 'coc', 'order', 'country', 'paypal', 'ai_support', 'chatbot', 'cloud', 'backup'];
 $section = in_array($_GET['section'] ?? 'overview', $allowedSections, true) ? ($_GET['section'] ?? 'overview') : 'overview';
+if ($section === 'chatbot') {
+    $_SESSION['chatbot_token'] ??= bin2hex(random_bytes(32));
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        require __DIR__ . '/includes/chatbot.php';
+        exit;
+    }
+}
 $editKey = trim($_GET['edit'] ?? '');
 $editId = isset($_GET['edit']) ? (int) $_GET['edit'] : 0;
 $cocTab = in_array($_GET['tab'] ?? 'accounts', ['accounts', 'objects', 'orders'], true) ? ($_GET['tab'] ?? 'accounts') : 'accounts';
@@ -3680,7 +3687,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'ajax_
     admin_ajax_delete_file();
 }
 
-if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', 'api'], true)) {
+if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', 'api', 'chatbot'], true)) {
     $error = 'Không thể kết nối database: ' . ($db_error ?? 'unknown error');
 } else {
     try {
@@ -3772,7 +3779,7 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
             $backupItems = admin_backup_list_items();
         }
 
-        if (in_array($section, ['apps', 'music', 'pages', 'users', 'country', 'cloud'], true)) {
+        if (in_array($section, ['apps', 'music', 'pages', 'users', 'country', 'cloud', 'chatbot'], true)) {
             $languageOptions = admin_fetch_language_options($pdo instanceof PDO ? $pdo : null);
         }
 
@@ -6976,9 +6983,9 @@ if (!$pdo instanceof PDO && !in_array($section, ['overview', 'pages', 'users', '
 }
 
 $photoText = ($section === 'coc' && $editing) ? implode("\n", coc_decode_photos($editing['photos'])) : '';
-$pageTitle = ['overview' => 'Tổng quan', 'apps' => 'App', 'ebook' => 'Ebook', 'rom' => 'Rom', 'music' => 'Âm nhạc', 'pages' => 'Page', 'users' => 'Users', 'api' => 'API', 'bank' => 'Bank', 'sites' => 'Sites', 'coc' => 'Coc', 'order' => 'Order', 'country' => 'Country', 'paypal' => 'Paypal', 'ai_support' => 'AI Support', 'cloud' => 'Cloud', 'backup' => 'Sao Lưu'][$section] ?? 'Tổng quan';
-$sectionLabels = ['overview' => 'tổng quan', 'apps' => 'ứng dụng', 'ebook' => 'ebook', 'rom' => 'rom giả lập', 'music' => 'âm nhạc', 'pages' => 'Page/SEO', 'users' => 'người dùng', 'api' => 'API key', 'bank' => 'ngân hàng', 'sites' => 'website', 'coc' => 'shop', 'order' => 'đơn hàng', 'country' => 'quốc gia hỗ trợ', 'paypal' => 'PayPal', 'ai_support' => 'AI Support', 'cloud' => 'Cloud', 'backup' => 'sao lưu dữ liệu'];
-$sectionTitles = ['overview' => 'Tổng quan', 'apps' => 'App Carrot Home', 'ebook' => 'CarrotEbook', 'rom' => 'CarrotRom', 'music' => 'Heart Beat Play', 'pages' => 'Page Carrot Home', 'users' => 'User Carrot Home', 'api' => 'API Config', 'bank' => 'Bank', 'sites' => 'Sites', 'coc' => 'Acc Clash of Clans', 'order' => 'Order tổng hệ thống', 'country' => 'Country', 'paypal' => 'Paypal Config', 'ai_support' => 'AI - Support', 'cloud' => 'CarrotCloud', 'backup' => 'Sao Lưu Database'];
+$pageTitle = ['overview' => 'Tổng quan', 'apps' => 'App', 'ebook' => 'Ebook', 'rom' => 'Rom', 'music' => 'Âm nhạc', 'pages' => 'Page', 'users' => 'Users', 'api' => 'API', 'bank' => 'Bank', 'sites' => 'Sites', 'coc' => 'Coc', 'order' => 'Order', 'country' => 'Country', 'paypal' => 'Paypal', 'ai_support' => 'AI Support', 'chatbot' => 'Chat Bot AI', 'cloud' => 'Cloud', 'backup' => 'Sao Lưu'][$section] ?? 'Tổng quan';
+$sectionLabels = ['overview' => 'tổng quan', 'apps' => 'ứng dụng', 'ebook' => 'ebook', 'rom' => 'rom giả lập', 'music' => 'âm nhạc', 'pages' => 'Page/SEO', 'users' => 'người dùng', 'api' => 'API key', 'bank' => 'ngân hàng', 'sites' => 'website', 'coc' => 'shop', 'order' => 'đơn hàng', 'country' => 'quốc gia hỗ trợ', 'paypal' => 'PayPal', 'ai_support' => 'AI Support', 'chatbot' => 'Chat Bot AI', 'cloud' => 'Cloud', 'backup' => 'sao lưu dữ liệu'];
+$sectionTitles = ['overview' => 'Tổng quan', 'apps' => 'App Carrot Home', 'ebook' => 'CarrotEbook', 'rom' => 'CarrotRom', 'music' => 'Heart Beat Play', 'pages' => 'Page Carrot Home', 'users' => 'User Carrot Home', 'api' => 'API Config', 'bank' => 'Bank', 'sites' => 'Sites', 'coc' => 'Acc Clash of Clans', 'order' => 'Order tổng hệ thống', 'country' => 'Country', 'paypal' => 'Paypal Config', 'ai_support' => 'AI - Support', 'chatbot' => 'Chat Bot AI', 'cloud' => 'CarrotCloud', 'backup' => 'Sao Lưu Database'];
 $trafficRangeDays = admin_traffic_range_days($trafficDateRange);
 $dashboardCards = [
     ['label' => 'App', 'value' => $dashboardMetrics['apps'], 'icon' => 'boxes'],
@@ -7003,7 +7010,7 @@ $trafficRows = [
     ['label' => 'CarrotCloud', 'url' => 'https://cloud.carrot28.com/', 'metrics' => $trafficMetrics['cloud']],
     ['label' => 'Tổng cộng', 'url' => '', 'metrics' => $trafficMetrics['total']],
 ];
-$useSelect2 = $section === 'overview' || $section === 'apps' || $section === 'ebook' || $section === 'rom' || $section === 'music' || $section === 'pages' || $section === 'users' || $section === 'cloud' || ($section === 'country' && $countryTab === 'labels') || ($section === 'sites' && $sitesTab === 'google_search');
+$useSelect2 = $section === 'chatbot' || $section === 'overview' || $section === 'apps' || $section === 'ebook' || $section === 'rom' || $section === 'music' || $section === 'pages' || $section === 'users' || $section === 'cloud' || ($section === 'country' && $countryTab === 'labels') || ($section === 'sites' && $sitesTab === 'google_search');
 $useJquery = $useSelect2 || $section === 'coc';
 $sectionCreateUrls = [
     'apps' => 'index.php?section=apps',
@@ -7274,6 +7281,7 @@ $sectionCreateUrls = [
                         <?php endif; ?>
                         <?php if ($section === 'cloud'): ?>
                             <a class="btn btn-success fw-bold" href="https://cloud.carrot28.com/" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" style="width:16px;height:16px"></i> CarrotCloud</a>
+                <a class="list-group-item list-group-item-action <?= $section === 'chatbot' ? 'active' : '' ?>" href="index.php?section=chatbot"><i data-lucide="bot"></i><span>Chat Bot AI</span></a>
                         <?php endif; ?>
                         <?php if ($section === 'coc'): ?>
                             <a class="btn btn-secondary fw-bold" href="https://clanacc.com/" target="_blank" rel="noopener noreferrer">Xem shop</a>

@@ -47,6 +47,32 @@ function install_ensure_visit_country_columns(PDO $pdo): void
     $pdo->exec('ALTER TABLE visit_traffic_report ADD COLUMN IF NOT EXISTS country_unique_json JSON DEFAULT NULL AFTER country_hits_json');
 }
 
+// Explicit migration only; never destroy legacy fields during a routine install.
+if ($isCli && in_array('--chatbot-remove-legacy-fields', $argv ?? [], true)) {
+    $result = install_run_step('Chat Bot AI remove legacy fields', static function (): string {
+        return admin_remove_chatbot_legacy_fields(install_carrot_home_pdo(), dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'chatbot-schema-backups');
+    });
+    echo json_encode($result, JSON_UNESCAPED_UNICODE) . PHP_EOL;
+    exit($result['status'] === 'success' ? 0 : 1);
+}
+
+if ($isCli && in_array('--chatbot-search', $argv ?? [], true)) {
+    $result = install_run_step('Chat Bot AI search indexes', static function (): void {
+        admin_ensure_chatbot_search(install_carrot_home_pdo());
+        admin_ensure_chatbot_unanswered(install_carrot_home_pdo());
+    });
+    echo json_encode($result, JSON_UNESCAPED_UNICODE) . PHP_EOL;
+    exit($result['status'] === 'success' ? 0 : 1);
+}
+
+if ($isCli && in_array('--chatbot-emotions', $argv ?? [], true)) {
+    $result = install_run_step('Chat Bot AI emotions', static function (): void {
+        admin_ensure_chatbot_emotion_tables(install_carrot_home_pdo());
+    });
+    echo json_encode($result, JSON_UNESCAPED_UNICODE) . PHP_EOL;
+    exit($result['status'] === 'success' ? 0 : 1);
+}
+
 require __DIR__ . '/../CarrotCoc/config/database.php';
 $cocPdo = $pdo ?? null;
 $cocError = $db_error ?? null;
@@ -319,6 +345,51 @@ $results[] = install_run_step('CarrotHome page table', static function (): void 
 
 $results[] = install_run_step('CarrotHome users table', static function (): void {
     admin_ensure_user_table(install_carrot_home_pdo());
+});
+
+$results[] = install_run_step('Chat Bot AI', static function (): void {
+    $homePdo = install_carrot_home_pdo();
+    $homePdo->exec("
+        CREATE TABLE IF NOT EXISTS chatbot_question (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            lang VARCHAR(12) CHARACTER SET ascii NOT NULL,
+            keyword VARCHAR(500) NOT NULL,
+            keyword_normalized VARCHAR(500) COLLATE utf8mb4_bin NOT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_lang_keyword (lang, keyword_normalized)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    $homePdo->exec("
+        CREATE TABLE IF NOT EXISTS chatbot_answer (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            question_id BIGINT UNSIGNED NOT NULL,
+            lang VARCHAR(12) CHARACTER SET ascii NOT NULL,
+            import_id VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
+            parent_id BIGINT UNSIGNED DEFAULT NULL,
+            parent_import_id VARCHAR(255) COLLATE utf8mb4_bin DEFAULT NULL,
+            message TEXT NOT NULL,
+            sex_user TINYINT UNSIGNED DEFAULT NULL,
+            sex_character TINYINT UNSIGNED DEFAULT NULL,
+            func VARCHAR(50) DEFAULT NULL,
+            limit_level TINYINT UNSIGNED DEFAULT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'passed',
+            user_id VARCHAR(128) DEFAULT NULL,
+            metadata JSON DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_chatbot_import (lang, import_id),
+            KEY idx_lookup (question_id, status, sex_user, sex_character, parent_id),
+            KEY idx_parent (parent_id),
+            KEY idx_user (user_id),
+            KEY idx_lang_status (lang, status),
+            CONSTRAINT fk_chatbot_question FOREIGN KEY (question_id) REFERENCES chatbot_question(id),
+            CONSTRAINT fk_chatbot_parent FOREIGN KEY (parent_id) REFERENCES chatbot_answer(id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+    admin_ensure_chatbot_emotion_tables($homePdo);
+    admin_ensure_chatbot_search($homePdo);
+    admin_ensure_chatbot_unanswered($homePdo);
 });
 
 $results[] = install_run_step('CarrotHome app rate table', static function (): void {
